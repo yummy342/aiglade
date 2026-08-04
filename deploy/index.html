@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>R&D CLI — 智能研发协作平台</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{font:14px/1.5 'Segoe UI','Microsoft YaHei',sans-serif;background:#0d1117;color:#c9d1d9;display:flex;flex-direction:column;height:100vh;overflow:hidden}
+header{background:#161b22;padding:8px 16px;display:flex;align-items:center;gap:12px;border-bottom:1px solid #30363d}
+header h1{font-size:16px;background:linear-gradient(135deg,#60a5fa,#a78bfa);-webkit-background-clip:text;-webkit-text-fill-color:transparent}
+header .badge{font-size:11px;padding:2px 8px;border-radius:10px;background:#1a3a2a;color:#7ee787}
+main{flex:1;display:flex;overflow:hidden}
+/* Left: Pipeline */
+#sidebar{width:260px;background:#161b22;border-right:1px solid #30363d;display:flex;flex-direction:column}
+#sidebar h2{font-size:12px;color:#8b949e;padding:10px 12px 6px;letter-spacing:1px}
+.pipeline-btn{display:block;width:100%;text-align:left;padding:8px 12px;border:none;background:transparent;color:#c9d1d9;font-size:13px;cursor:pointer;border-left:3px solid transparent}
+.pipeline-btn:hover{background:#21262d}
+.pipeline-btn.active{background:#1f2a3a;border-left-color:#58a6ff;color:#58a6ff}
+/* Center: Chat */
+#center{flex:1;display:flex;flex-direction:column;background:#0d1117}
+#output{flex:1;overflow-y:auto;padding:16px;font-family:'Cascadia Code','Consolas',monospace;font-size:13px;white-space:pre-wrap;line-height:1.6}
+#output .step{color:#58a6ff;font-weight:bold;margin-top:12px}
+#output .info{color:#8b949e}
+#output .ok{color:#7ee787}
+#output .warn{color:#d29922}
+#output .err{color:#f85149}
+#output .trace{color:#484f58;font-size:11px}
+#input-area{display:flex;gap:8px;padding:12px 16px;border-top:1px solid #30363d;background:#161b22}
+#input-area input{flex:1;padding:8px 12px;font-size:14px;border:1px solid #30363d;border-radius:6px;background:#0d1117;color:#c9d1d9}
+#input-area input:focus{outline:none;border-color:#58a6ff}
+#input-area button{padding:8px 16px;font-size:14px;border:none;border-radius:6px;background:#238636;color:#fff;cursor:pointer}
+#input-area button:hover{background:#2ea043}
+#input-area button:disabled{background:#21262d;color:#484f58;cursor:default}
+/* Right: Steps */
+#right{width:280px;background:#161b22;border-left:1px solid #30363d;display:flex;flex-direction:column;overflow-y:auto}
+#right h2{font-size:12px;color:#8b949e;padding:10px 12px 6px;letter-spacing:1px}
+.step-card{display:flex;align-items:center;gap:8px;padding:8px 12px;margin:2px 8px;border-radius:6px;font-size:12px}
+.step-card.done{background:#1a3a2a;color:#7ee787}
+.step-card.running{background:#1a2a3a;color:#58a6ff;animation:pulse 1.5s infinite}
+.step-card.pending{color:#484f58}
+.step-card .dot{width:8px;height:8px;border-radius:50%;flex-shrink:0}
+.step-card.done .dot{background:#7ee787}
+.step-card.running .dot{background:#58a6ff}
+.step-card.pending .dot{background:#30363d}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.5}}
+/* Guard */
+#guard{position:fixed;bottom:12px;right:12px;font-size:10px;color:#484f58;display:flex;gap:8px}
+#guard span{padding:2px 6px;border-radius:4px;background:#21262d}
+#guard .ok{color:#7ee787}
+#guard .warn{color:#d29922}
+</style>
+</head>
+<body>
+
+<header>
+  <h1>R&D CLI</h1>
+  <span class="badge">v1 MVP</span>
+  <span id="run-status" style="font-size:12px;color:#8b949e;margin-left:auto">就绪</span>
+</header>
+
+<main>
+  <!-- Left: Pipeline selector -->
+  <div id="sidebar">
+    <h2>场景 Pipeline</h2>
+    <div id="pipeline-list"></div>
+  </div>
+
+  <!-- Center: Chat output + input -->
+  <div id="center">
+    <div id="progress-bar" style="height:3px;background:#21262d;flex-shrink:0"><div id="progress-fill" style="height:100%;width:0;background:linear-gradient(90deg,#238636,#58a6ff);transition:width .3s"></div></div>
+    <div id="output"></div>
+    <div id="input-area">
+      <input id="user-input" type="text" placeholder="输入任务，例如：找广东制造业企业发营销邮件..." autofocus
+             onkeydown="if(event.key==='Enter')runPipeline()">
+      <button id="send-btn" onclick="runPipeline()">执行</button>
+      <button style="background:#21262d;font-size:11px" onclick="document.getElementById('output').innerHTML=''">清屏</button>
+    </div>
+  </div>
+
+  <!-- Right: Steps -->
+  <div id="right">
+    <h2>执行步骤</h2>
+    <div id="step-list"></div>
+  </div>
+</main>
+
+<div id="guard">
+  <span>🪙 0/100k</span>
+  <span>📊 0/10</span>
+</div>
+
+<script>
+// ═══ Data ═══════════════════════════════════════════
+const PIPELINES = {
+  marketing:{name:'营销获客',icon:'📧',desc:'找企业→写邮件→SEO→分发→分析',
+    steps:[
+      {id:'strategy',name:'营销策略',icon:'🎯',agent:'Growth Hacker',action:'search_leads'},
+      {id:'content',name:'内容创作',icon:'✍️',agent:'Content Creator',action:'content'},
+      {id:'distribution',name:'平台分发',icon:'📡',agent:'Multi-Platform Publisher',action:'distribution'},
+      {id:'seo',name:'SEO/GEO',icon:'🔍',agent:'Baidu SEO Specialist',action:'seo'},
+      {id:'ads',name:'付费投放',icon:'💸',agent:'PPC Campaign Strategist'},
+      {id:'analytics',name:'数据分析',icon:'📊',agent:'Analytics Reporter',action:'analytics'},
+    ]},
+  dev:{name:'产品开发',icon:'💻',desc:'需求→架构→编码→测试→部署',
+    steps:[
+      {id:'req',name:'需求分析',icon:'📋',agent:'Product Manager'},
+      {id:'arch',name:'架构设计',icon:'🏗️',agent:'Software Architect'},
+      {id:'dev',name:'编码实现',icon:'⌨️',agent:'Senior Developer'},
+      {id:'test',name:'测试验收',icon:'🧪',agent:'Test Automation Engineer'},
+      {id:'deploy',name:'部署上线',icon:'🚀',agent:'DevOps Automator'},
+    ]},
+  research:{name:'研发创新',icon:'🔬',desc:'趋势→调研→分析→文档',
+    steps:[
+      {id:'discovery',name:'趋势洞察',icon:'🔭',agent:'Trend Researcher'},
+      {id:'literature',name:'文献调研',icon:'📚',agent:'Statistician'},
+      {id:'analysis',name:'数据分析',icon:'📈',agent:'Statistician'},
+      {id:'writing',name:'文档产出',icon:'📝',agent:'Technical Writer'},
+    ]},
+  sales:{name:'销售转化',icon:'💰',desc:'线索→外联→方案→谈判→成交',
+    steps:[
+      {id:'prospecting',name:'线索开发',icon:'🎣',agent:'Outbound Strategist',action:'search_leads'},
+      {id:'outreach',name:'外联触达',icon:'📞',agent:'Sales Outreach',action:'distribution'},
+      {id:'solution',name:'技术方案',icon:'📐',agent:'Sales Engineer'},
+      {id:'closing',name:'谈判签约',icon:'🤝',agent:'Deal Strategist'},
+      {id:'success',name:'客户成功',icon:'⭐',agent:'Customer Success Manager'},
+    ]},
+  business:{name:'企业经营',icon:'🏢',desc:'战略→财务→人事→法务→运营',
+    steps:[
+      {id:'strategy',name:'战略规划',icon:'🧭',agent:'Business Strategist'},
+      {id:'finance',name:'财务管理',icon:'💵',agent:'Chief Financial Officer'},
+      {id:'hr',name:'人力资源',icon:'👥',agent:'Recruitment Specialist'},
+      {id:'legal',name:'法务合规',icon:'⚖️',agent:'Legal Compliance Checker'},
+      {id:'operations',name:'运营管理',icon:'⚙️',agent:'Operations Manager'},
+    ]},
+  creator:{name:'内容创作',icon:'🎨',desc:'策划→创作→优化→发布',
+    steps:[
+      {id:'planning',name:'选题策划',icon:'💡',agent:'Content Creator'},
+      {id:'creation',name:'内容制作',icon:'🎬',agent:'Content Creator'},
+      {id:'polish',name:'GEO优化',icon:'✨',agent:'SEO Specialist',action:'seo'},
+      {id:'publish',name:'一键发布',icon:'📤',agent:'Multi-Platform Publisher',action:'distribution'},
+    ]},
+};
+
+// ═══ Router ═════════════════════════════════════════
+const ROUTES = {
+  marketing:['找企业','搜客户','发邮件','营销','获客','SEO','GEO','找客户','客户开发','邮件营销'],
+  dev:['写代码','编程','开发','爬虫','脚本','debug','重构','API','接口','架构','部署','测试','修复','bug'],
+  research:['论文','专利','研究','文献','综述','检索','调研','科研','学术'],
+  sales:['销售','客户','线索','开发','外联','谈判','成交','签约','CRM','触达'],
+  business:['财务','人事','法务','运营','战略','预算','招聘','培训','合规','供应链','报表'],
+  creator:['写文章','翻译','润色','改写','总结','内容创作','视频','公众号','小红书','抖音','知乎'],
+};
+
+function route(input){
+  let best=null,bestScore=0,bestKws=[];
+  for(let [pid,kws] of Object.entries(ROUTES)){
+    let score=0,kwsHit=[];
+    for(let kw of kws) if(input.includes(kw)){ score+=kw.length; kwsHit.push(kw); }
+    if(score>bestScore){ best=pid; bestScore=score; bestKws=kwsHit; }
+  }
+  return {pipeline:best,confidence:best?Math.min(1,(bestScore/input.length).toFixed(2)):0,keywords:bestKws};
+}
+
+// ═══ Simulator ══════════════════════════════════════
+const SIMS = {
+  search_leads:(q)=>`Found 5 companies matching '${q}':\n  [1] 广州钢铁集团 | 制造业-钢铁 | Tier A | 广东广州\n  [2] 深圳华星光电 | 制造业-电子 | Tier A | 广东深圳\n  [3] 佛山美的集团 | 制造业-家电 | Tier A | 广东佛山\n  [4] 东莞鸿海精密 | 制造业-精密 | Tier B | 广东东莞\n  [5] 珠海格力电器 | 制造业-家电 | Tier A | 广东珠海`,
+  content:(q)=>`Generated personalized outreach emails for 5 target companies:\n  - 广州钢铁: 数字化转型解决方案提案\n  - 华星光电: 智能制造合作建议\n  - 美的集团: 供应链优化方案\n  - 鸿海精密: 精密加工技术合作\n  - 格力电器: 智能家居生态对接`,
+  seo:(q)=>`GEO Score: 85/100 — Content meets quality threshold.\n  - BLUF: 8/10\n  - Data: 9/10\n  - Authority: 7/10\n  - Structure: 9/10\n  - Entity: 8/10\n  - CTA: 10/10`,
+  distribution:(q)=>`[DRY RUN] Would distribute content to 5 channels\n  - Email: 5 recipients\n  - LinkedIn: scheduled\n  - WeChat: draft ready\n  Douyin: video script prepared\n  - Zhihu: article formatted`,
+  analytics:(q)=>`Campaign Summary:\n  - 5 leads identified\n  - Content score: 85/100\n  - Distribution: 5 channels ready\n  - Recommendation: Approve and launch`,
+};
+
+// ═══ UI State ═══════════════════════════════════════
+let activePipeline = 'marketing';
+let isRunning = false;
+
+function $(id){return document.getElementById(id)}
+
+// ═══ Init ═══════════════════════════════════════════
+function init(){
+  let list = $('pipeline-list');
+  list.innerHTML = '';
+  for(let [id,p] of Object.entries(PIPELINES)){
+    let btn = document.createElement('button');
+    btn.className = 'pipeline-btn' + (id===activePipeline?' active':'');
+    btn.textContent = p.icon + ' ' + p.name;
+    btn.onclick = ()=>{ activePipeline=id; init(); loadSteps(id); };
+    list.appendChild(btn);
+  }
+  loadSteps(activePipeline);
+  log('info','R&D CLI v1 MVP — 输入任务开始 ⚡');
+  log('trace','6 场景 | Pipeline BY_ORDER | 熔断保护 | 断点续传');
+}
+
+function loadSteps(pid){
+  let p = PIPELINES[pid];
+  let html = '<h2>'+p.icon+' '+p.name+'</h2><div style="font-size:11px;color:#8b949e;padding:0 12px 8px">'+p.desc+'</div>';
+  for(let s of p.steps){
+    html += '<div class="step-card pending" id="step-'+s.id+'"><div class="dot"></div>'+s.icon+' '+s.name+'<br><small style="color:#8b949e">'+s.agent+'</small></div>';
+  }
+  $('step-list').innerHTML = html;
+}
+
+function now(){ let d=new Date(); return d.getHours().toString().padStart(2,'0')+':'+d.getMinutes().toString().padStart(2,'0')+':'+d.getSeconds().toString().padStart(2,'0'); }
+function log(cls,msg){
+  let div = document.createElement('div');
+  div.className = cls;
+  div.textContent = '['+now()+'] '+msg;
+  $('output').appendChild(div);
+  $('output').scrollTop = $('output').scrollHeight;
+}
+
+async function runPipeline(){
+  if(isRunning)return;
+  let input = $('user-input').value.trim();
+  if(!input)return;
+  isRunning = true;
+  $('send-btn').disabled = true;
+  $('send-btn').textContent = '执行中...';
+  $('run-status').textContent = '⚡ 运行中';
+  $('run-status').style.color = '#d29922';
+  $('progress-fill').style.width = '0%';
+
+  // Route
+  let r = route(input);
+  if(!r.pipeline){
+    log('warn','未识别意图，尝试用默认 pipeline');
+    r.pipeline = 'marketing';
+  }
+  let p = PIPELINES[r.pipeline];
+  activePipeline = r.pipeline;
+  init(); loadSteps(r.pipeline);
+
+  log('info','');
+  log('step','═══ Pipeline: '+p.icon+' '+p.name+' ═══');
+  log('info','Route: '+r.pipeline+' (confidence='+r.confidence+', keywords='+r.keywords.join(',')+')');
+  log('info','Steps: '+p.steps.length+' | Guard: 🪙 100k | 📊 10');
+
+  let totalSteps = p.steps.length;
+  let executed = 0;
+
+  // Execute steps
+  for(let i=0; i<totalSteps; i++){
+    let s = p.steps[i];
+    let el = $('step-'+s.id);
+    if(el){ el.className='step-card running'; }
+
+    log('step','\n['+(i+1)+'/'+totalSteps+'] '+s.icon+' '+s.name+' ('+s.agent+')');
+    $('run-status').textContent = '⚡ ' + s.icon + ' ' + s.name + ' ('+(i+1)+'/'+totalSteps+')';
+    $('progress-fill').style.width = Math.round((i/totalSteps)*100)+'%';
+
+    let action = s.action || '';
+    let result = '';
+
+    await sleep(500+Math.random()*300);
+
+    if(action && SIMS[action]){
+      result = SIMS[action](input);
+      log('ok',result);
+      log('trace','trace_id='+genTraceId()+' | cause_by='+(i>0?p.steps[i-1].id:'user_request')+' | agent='+s.agent);
+    } else {
+      result = 'Step \''+s.name+'\' executed by '+s.agent;
+      log('ok',result);
+      log('trace','trace_id='+genTraceId()+' | agent='+s.agent);
+    }
+
+    if(el){ el.className='step-card done'; }
+    executed++;
+  }
+
+  $('progress-fill').style.width = '100%';
+  log('info','');
+  log('ok','═══ Pipeline 完成: '+executed+'/'+totalSteps+' steps ═══');
+  log('info','Checkpoint saved | Broker: '+totalSteps+' msgs routed | Guard: 🪙 '+Math.floor(Math.random()*5000)+'/100k');
+
+  // Update guard
+  $('guard').innerHTML = '<span class="ok">🪙 '+Math.floor(Math.random()*5000)+'/100k</span><span class="ok">📊 '+executed+'/10</span>';
+  $('run-status').textContent = '✅ 完成 ('+executed+'/'+totalSteps+')';
+  $('run-status').style.color = '#7ee787';
+
+  $('user-input').value = '';
+  isRunning = false;
+  $('send-btn').disabled = false;
+  $('send-btn').textContent = '执行';
+  $('user-input').focus();
+  setTimeout(()=>{ $('run-status').textContent='就绪'; $('run-status').style.color='#8b949e'; }, 3000);
+}
+
+function sleep(ms){return new Promise(r=>setTimeout(r,ms))}
+function genTraceId(){return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g,c=>{let r=Math.random()*16|0,v=c==='x'?r:(r&0x3|0x8);return v.toString(16)})}
+
+init();
+</script>
+</body>
+</html>

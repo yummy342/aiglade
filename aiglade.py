@@ -1,0 +1,261 @@
+#!/usr/bin/env python3
+"""Aiglade — AI 的林中空地
+
+一键安装使用：
+  python aiglade.py install    安装到系统
+  python aiglade.py start      启动 Aiglade
+  python aiglade.py hermes     启动 Hermes (使用 FreeModel)
+  python aiglade.py web        启动 Web 界面
+  python aiglade.py config     配置 API Key
+"""
+
+import sys
+import os
+import shutil
+import subprocess
+from pathlib import Path
+
+VERSION = "0.1.0"
+PROJECT_DIR = Path(__file__).parent
+CONFIG_DIR = Path.home() / ".aiglade"
+CONFIG_FILE = CONFIG_DIR / "config.json"
+
+# FreeModel 默认配置
+DEFAULT_CONFIG = {
+    "freemodel_api_key": "",
+    "freemodel_base_url": "https://model.leyijian.com/v1",
+    "default_agent": "hermes",
+    "port": 8765,
+}
+
+
+def ensure_config():
+    """确保配置目录和文件存在"""
+    CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+    if not CONFIG_FILE.exists():
+        import json
+        with open(CONFIG_FILE, "w") as f:
+            json.dump(DEFAULT_CONFIG, f, indent=2)
+        print(f"✓ 配置文件已创建: {CONFIG_FILE}")
+    return CONFIG_FILE
+
+
+def load_config():
+    """加载配置"""
+    import json
+    config_file = ensure_config()
+    with open(config_file) as f:
+        return json.load(f)
+
+
+def save_config(config):
+    """保存配置"""
+    import json
+    ensure_config()
+    with open(CONFIG_FILE, "w") as f:
+        json.dump(config, f, indent=2)
+    print(f"✓ 配置已保存: {CONFIG_FILE}")
+
+
+def cmd_install():
+    """安装 Aiglade 到系统"""
+    print("安装 Aiglade...")
+
+    # 创建配置目录
+    ensure_config()
+
+    # 创建快捷方式脚本
+    if sys.platform == "win32":
+        # Windows: 创建 batch 文件
+        bin_dir = Path.home() / "AppData" / "Local" / "Microsoft" / "WindowsApps"
+        bat_file = bin_dir / "aiglade.bat"
+        with open(bat_file, "w") as f:
+            f.write(f'@echo off\npython "{PROJECT_DIR / "aiglade.py"}" %*\n')
+        print(f"✓ 已创建命令: {bat_file}")
+    else:
+        # Linux/macOS: 创建 shell 脚本
+        bin_dir = Path.home() / ".local" / "bin"
+        bin_dir.mkdir(parents=True, exist_ok=True)
+        sh_file = bin_dir / "aiglade"
+        with open(sh_file, "w") as f:
+            f.write(f'#!/bin/bash\npython3 "{PROJECT_DIR / "aiglade.py"}" "$@"\n')
+        sh_file.chmod(0o755)
+        print(f"✓ 已创建命令: {sh_file}")
+
+    # 检查 hermes
+    hermes_dir = PROJECT_DIR / "agents" / "hermes"
+    if hermes_dir.exists():
+        print(f"✓ Hermes Agent 已就位: {hermes_dir}")
+    else:
+        print(f"✗ Hermes Agent 未找到: {hermes_dir}")
+
+    print("\n安装完成！使用方法:")
+    print("  python aiglade.py config    配置 API Key")
+    print("  python aiglade.py start     启动 Aiglade")
+    print("  python aiglade.py hermes    启动 Hermes")
+
+
+def cmd_config():
+    """配置 API Key"""
+    config = load_config()
+
+    print("配置 Aiglade")
+    print("=" * 40)
+
+    # FreeModel API Key
+    current_key = config.get("freemodel_api_key", "")
+    if current_key:
+        masked = current_key[:8] + "..." + current_key[-4:]
+        print(f"当前 FreeModel API Key: {masked}")
+
+    new_key = input("输入新的 FreeModel API Key (留空保持不变): ").strip()
+    if new_key:
+        config["freemodel_api_key"] = new_key
+        print("✓ API Key 已更新")
+
+    # Base URL
+    current_url = config.get("freemodel_base_url", "")
+    print(f"\n当前 Base URL: {current_url}")
+    new_url = input("输入新的 Base URL (留空保持不变): ").strip()
+    if new_url:
+        config["freemodel_base_url"] = new_url
+        print("✓ Base URL 已更新")
+
+    save_config(config)
+
+
+def cmd_start():
+    """启动 Aiglade"""
+    config = load_config()
+
+    if not config.get("freemodel_api_key"):
+        print("✗ 请先配置 FreeModel API Key")
+        print("  运行: python aiglade.py config")
+        return
+
+    print("启动 Aiglade...")
+    print(f"  FreeModel: {config['freemodel_base_url']}")
+    print(f"  端口: {config['port']}")
+
+    # 启动 Web 服务器
+    server_py = PROJECT_DIR / "src" / "client" / "server.py"
+    if server_py.exists():
+        env = os.environ.copy()
+        env["FREEMODEL_API_KEY"] = config["freemodel_api_key"]
+        env["FREEMODEL_BASE_URL"] = config["freemodel_base_url"]
+
+        print(f"\n访问: http://localhost:{config['port']}")
+        print("按 Ctrl+C 停止\n")
+
+        subprocess.run(
+            [sys.executable, str(server_py), "--port", str(config["port"])],
+            env=env,
+            cwd=str(PROJECT_DIR),
+        )
+    else:
+        print(f"✗ 服务器文件未找到: {server_py}")
+
+
+def cmd_hermes():
+    """启动 Hermes Agent"""
+    config = load_config()
+
+    if not config.get("freemodel_api_key"):
+        print("✗ 请先配置 FreeModel API Key")
+        print("  运行: python aiglade.py config")
+        return
+
+    hermes_dir = PROJECT_DIR / "agents" / "hermes"
+    if not hermes_dir.exists():
+        print(f"✗ Hermes Agent 未找到: {hermes_dir}")
+        return
+
+    print("启动 Hermes Agent...")
+    print(f"  FreeModel: {config['freemodel_base_url']}")
+
+    # 设置环境变量
+    env = os.environ.copy()
+    env["FREEMODEL_API_KEY"] = config["freemodel_api_key"]
+    env["FREEMODEL_BASE_URL"] = config["freemodel_base_url"]
+
+    # 启动 hermes
+    cli_py = hermes_dir / "cli.py"
+    if cli_py.exists():
+        print(f"\n访问: http://localhost:8080")
+        print("按 Ctrl+C 停止\n")
+
+        subprocess.run(
+            [sys.executable, str(cli_py)],
+            env=env,
+            cwd=str(hermes_dir),
+        )
+    else:
+        print(f"✗ Hermes CLI 未找到: {cli_py}")
+
+
+def cmd_web():
+    """启动 Web 界面"""
+    config = load_config()
+
+    if not config.get("freemodel_api_key"):
+        print("✗ 请先配置 FreeModel API Key")
+        print("  运行: python aiglade.py config")
+        return
+
+    print("启动 Web 界面...")
+
+    # 打开浏览器
+    import webbrowser
+    url = f"http://localhost:{config['port']}"
+    webbrowser.open(url)
+    print(f"✓ 已打开: {url}")
+
+
+def cmd_version():
+    """显示版本信息"""
+    print(f"Aiglade v{VERSION}")
+    print("AI 的林中空地 — 各种 CLI agent 在这里汇合协作")
+    print(f"项目目录: {PROJECT_DIR}")
+
+
+def cmd_help():
+    """显示帮助信息"""
+    print(__doc__)
+    print("\n命令:")
+    print("  install    安装到系统")
+    print("  start      启动 Aiglade")
+    print("  hermes     启动 Hermes (使用 FreeModel)")
+    print("  web        启动 Web 界面")
+    print("  config     配置 API Key")
+    print("  version    版本信息")
+    print("  help       帮助信息")
+
+
+def main():
+    if len(sys.argv) < 2:
+        cmd_help()
+        return
+
+    command = sys.argv[1].lower()
+
+    if command == "install":
+        cmd_install()
+    elif command == "start":
+        cmd_start()
+    elif command == "hermes":
+        cmd_hermes()
+    elif command == "web":
+        cmd_web()
+    elif command == "config":
+        cmd_config()
+    elif command == "version":
+        cmd_version()
+    elif command == "help":
+        cmd_help()
+    else:
+        print(f"未知命令: {command}")
+        cmd_help()
+
+
+if __name__ == "__main__":
+    main()

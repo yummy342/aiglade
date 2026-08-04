@@ -1,0 +1,344 @@
+"""rd-cli Web 客户端 — 零依赖 HTTP 服务器
+
+通过 ACP AgentChannel 调用 AgentRuntime，浏览器作为前端。
+启动: python -m src.client.server [--port 8765]
+"""
+
+import json
+import sys
+import os
+from pathlib import Path
+from http.server import HTTPServer, BaseHTTPRequestHandler
+from urllib.parse import urlparse
+
+# 确保 rd-cli 在 path 中
+sys.path.insert(0, str(Path(__file__).parent.parent.parent))
+
+from src.__main__ import create_runtime
+from src.acp import AgentChannel
+from src.acp.channel import AgentRequest
+from src.config.settings import settings
+from src.agent.loader import AgentLoader
+from src.memory.store import MemoryStore
+from src.client.workflows import WORKFLOWS
+from src.providers.freemodel import chat as fm_chat
+from src.agent.message import Message, Role
+
+
+# ── 全局状态 ──────────────────────────────────────
+runtime = None
+channel = None
+loader = None
+memory = None
+
+
+def init():
+    global runtime, channel, loader, memory
+    runtime = create_runtime()
+    channel = AgentChannel()
+    channel.bind_runtime(runtime)
+    loader = AgentLoader()
+    memory = MemoryStore(settings.memory, workspace=os.getcwd()) if settings.memory.enabled else None
+    return runtime, channel
+
+
+# ── HTTP Handler ───────────────────────────────────
+
+class ClientHandler(BaseHTTPRequestHandler):
+    """HTTP 请求处理 — 静态文件 + JSON API"""
+
+    def log_message(self, format, *args):
+        pass  # 安静模式
+
+    def _send_json(self, data, code=200):
+        body = json.dumps(data, ensure_ascii=False).encode("utf-8")
+        self.send_response(code)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _send_html(self, path):
+        html_path = Path(__file__).parent / (path or "index.html")
+        if not html_path.exists():
+            self.send_error(404)
+            return
+        body = html_path.read_bytes()
+        self.send_response(200)
+        self.send_header("Content-Type", "text/html; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        path = urlparse(self.path).path
+        if path == "/" or path == "/index.html":
+            self._send_html("aiglade.html")
+        elif path == "/legacy":
+            self._send_html("index.html")
+        elif path == "/api/status":
+            self._send_json({
+                "model": settings.model.model or "auto",
+                "platform": settings.model.platform or "auto",
+                "privacy": settings.workspace.privacy_mode,
+                "memory": settings.memory.enabled,
+                "rag": settings.rag.enabled,
+                "tool_count": len(runtime.registry),
+                "session": runtime.session.id,
+                "active_agent": loader.active.name if loader and loader.active else None,
+                "agent_count": loader.count if loader else 0,
+                "scene_mode": getattr(settings, '_scene_mode', 'rd'),
+            })
+        elif path == "/api/agents":
+            cats = loader.list_categories() if loader else []
+            agents_list = []
+            if loader:
+                for a in loader.list_agents():
+                    agents_list.append({
+                        "name": a.name, "category": a.category,
+                        "description": a.description or "",
+                        "description_zh": a.description_zh or "",
+                        "tools": a.tools, "emoji": a.emoji or "",
+                        "color": a.color or "", "project": a.project or "",
+                    })
+            self._send_json({
+                "categories": [{"name": c, "count": sum(1 for a in agents_list if a["category"] == c)} for c in cats],
+                "agents": agents_list,
+                "active": loader.active.name if loader and loader.active else None,
+            })
+        elif path == "/api/memory":
+            q = self.path.split("?q=")[-1] if "?q=" in self.path else ""
+            hits = memory.recall(q, limit=20) if memory and q else []
+            project = memory.project if memory else "rd-cli"
+            self._send_json({
+                "project": project,
+                "hits": hits,
+            })
+        elif path == "/api/workflows":
+            wf_list = []
+            for wid, wf in WORKFLOWS.items():
+                wf_list.append({
+                    "id": wid, "name": wf["name"], "name_en": wf.get("name_en", ""),
+                    "icon": wf["icon"], "desc": wf["desc"],
+                    "steps": len(wf["steps"]),
+                    "agents": sum(len(s["agents"]) for s in wf["steps"]),
+                })
+            self._send_json({"workflows": wf_list})
+        elif path.startswith("/api/workflows/"):
+            wf_id = path.split("/")[-1]
+            wf = WORKFLOWS.get(wf_id)
+            if not wf:
+                return self._send_json({"error": "workflow not found"}, 404)
+            steps_out = []
+            for s in wf["steps"]:
+                agents_out = []
+                for aname in s["agents"]:
+                    a = loader.get(aname) if loader else None
+                    agents_out.append({
+                        "name": aname, "display": a.name if a else aname,
+                        "emoji": a.emoji if a else "🤖",
+                        "desc": (a.description_zh or a.description or "")[:60] if a else "",
+                        "is_default": aname == s["default"],
+                    })
+                steps_out.append({
+                    "id": s["id"], "name": s["name"], "icon": s["icon"],
+                    "desc": s["desc"], "agents": agents_out, "default": s["default"],
+                })
+            self._send_json({
+                "id": wf_id, "name": wf["name"], "icon": wf["icon"],
+                "desc": wf["desc"], "steps": steps_out,
+            })
+        elif path == "/api/config":
+            # 加载配置
+            config_file = Path.home() / ".aiglade" / "config.json"
+            if config_file.exists():
+                with open(config_file) as f:
+                    config = json.load(f)
+                self._send_json(config)
+            else:
+                self._send_json({"freemodel_api_key": "", "freemodel_base_url": "https://model.leyijian.com/v1"})
+        else:
+            self.send_error(404)
+
+    def do_POST(self):
+        path = urlparse(self.path).path
+        length = int(self.headers.get("Content-Length", 0))
+        body = self.rfile.read(length) if length else b"{}"
+        try:
+            data = json.loads(body.decode('utf-8', errors='replace'))
+        except json.JSONDecodeError:
+            return self._send_json({"error": "invalid JSON"}, 400)
+
+        if path == "/api/chat":
+            msg = data.get("message", "").strip()
+            if not msg:
+                return self._send_json({"error": "message required"}, 400)
+            try:
+                # 走无工具 chat：带工具 schema 的 Context Pack 会让 mimo 等模型调用 >60s，
+                # 纯对话用无工具直连（4s 级）。多轮历史由前端拼接 messages。
+                resp = fm_chat([Message(role=Role.USER, content=msg)], settings)
+                self._send_json({
+                    "reply": resp.content,
+                    "model": resp.model or settings.model.model or "auto",
+                    "error": None,
+                })
+            except Exception as e:
+                self._send_json({"error": str(e)}, 500)
+
+        elif path == "/api/privacy":
+            mode = data.get("mode", "")
+            if mode in ("local", "redacted", "full"):
+                settings.workspace.privacy_mode = mode
+                self._send_json({"ok": True, "privacy": mode})
+            else:
+                self._send_json({"privacy": settings.workspace.privacy_mode})
+
+        elif path == "/api/model":
+            if data.get("model"):
+                settings.model.platform = data.get("platform", "")
+                settings.model.model = data.get("model", "")
+                self._send_json({"model": settings.model.model, "platform": settings.model.platform})
+            else:
+                self._send_json({"model": settings.model.model or "auto", "platform": settings.model.platform or "auto"})
+
+        elif path == "/api/agent/activate":
+            name = data.get("name", "")
+            if not name:
+                return self._send_json({"error": "name required"}, 400)
+            prompt = loader.activate(name)
+            if not prompt:
+                return self._send_json({"error": f"agent '{name}' not found"}, 404)
+            runtime.set_system_prompt(prompt)
+            agent = loader.active
+            if agent.tools:
+                runtime.set_agent_tools(loader.normalize_tools(agent.tools))
+            else:
+                runtime.set_agent_tools(None)
+            if agent.privacy and agent.privacy in ("local", "redacted", "full"):
+                settings.workspace.privacy_mode = agent.privacy
+            if memory and agent.project:
+                memory.project = agent.project
+            self._send_json({
+                "ok": True,
+                "agent": {
+                    "name": agent.name, "category": agent.category,
+                    "description": agent.description, "tools": agent.tools,
+                    "emoji": agent.emoji, "project": agent.project,
+                }
+            })
+
+        elif path == "/api/agent/deactivate":
+            loader.deactivate()
+            runtime.set_system_prompt(create_runtime()._system_prompt)
+            runtime.set_agent_tools(None)
+            if memory:
+                memory.project = ""
+            self._send_json({"ok": True})
+
+        elif path == "/api/config":
+            # 保存配置到 ~/.aiglade/config.json
+            config_dir = Path.home() / ".aiglade"
+            config_dir.mkdir(parents=True, exist_ok=True)
+            config_file = config_dir / "config.json"
+            with open(config_file, "w") as f:
+                json.dump(data, f, indent=2)
+            self._send_json({"ok": True})
+
+        elif path.startswith("/api/workflows/") and path.endswith("/execute"):
+            # POST /api/workflows/{id}/execute
+            wf_id = path.split("/")[-2]
+            wf = WORKFLOWS.get(wf_id)
+            if not wf:
+                return self._send_json({"error": "workflow not found"}, 404)
+            step_id = data.get("step", "")
+            agent_name = data.get("agent", "")
+            task = data.get("task", "").strip()
+            if not task:
+                return self._send_json({"error": "task required"}, 400)
+
+            # Find the step and agent
+            step = next((s for s in wf["steps"] if s["id"] == step_id), None)
+            if not step:
+                return self._send_json({"error": f"step '{step_id}' not found"}, 400)
+
+            # Activate the specified agent
+            prompt = loader.activate(agent_name)
+            if not prompt:
+                return self._send_json({"error": f"agent '{agent_name}' not found"}, 400)
+            runtime.set_system_prompt(prompt)
+            if loader.active and loader.active.tools:
+                runtime.set_agent_tools(loader.normalize_tools(loader.active.tools))
+
+            # Build context-aware task
+            context_task = (
+                f"[WORKFLOW] {wf['name']} → {step['name']}\n"
+                f"[ROLE] {step['name']}专员\n"
+                f"[TASK] {task}\n"
+                f"[INSTRUCTION] 你正在执行上述工作流中的{step['name']}步骤。"
+                f"专注于本步骤的职责，完成后输出结构化结果。"
+            )
+
+            try:
+                resp = channel.send(AgentRequest(method="chat", params={"message": context_task}))
+                self._send_json({
+                    "ok": True,
+                    "workflow": wf_id,
+                    "step": step_id,
+                    "agent": agent_name,
+                    "reply": resp.content,
+                    "model": settings.model.model or "auto",
+                    "error": resp.error or None,
+                })
+            except Exception as e:
+                self._send_json({"error": str(e)}, 500)
+
+        elif path == "/api/mode":
+            mode = data.get("mode", "")
+            if mode in ("rd", "mkt", "geo"):
+                settings._scene_mode = mode
+                self._send_json({"ok": True, "mode": mode})
+            else:
+                self._send_json({"mode": getattr(settings, '_scene_mode', 'rd')})
+
+        elif path == "/api/clear":
+            runtime.new_session("main")
+            self._send_json({"ok": True})
+
+        else:
+            self._send_json({"error": "not found"}, 404)
+
+    def do_OPTIONS(self):
+        self.send_response(200)
+        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        self.end_headers()
+
+
+# ── 入口 ───────────────────────────────────────────
+
+def main():
+    import argparse
+    parser = argparse.ArgumentParser(description="rd-cli Web 客户端")
+    parser.add_argument("--port", type=int, default=8765, help="HTTP 端口 (默认 8765)")
+    parser.add_argument("--host", default="127.0.0.1", help="监听地址")
+    args = parser.parse_args()
+
+    print("rd-cli Web 客户端启动中...")
+    init()
+    print(f"  模型: {settings.model.model or 'auto'} @ {settings.model.platform or 'auto'}")
+    print(f"  隐私: {settings.workspace.privacy_mode}")
+    print(f"  工具: {len(runtime.registry)} 个")
+    print(f"\n  rd-cli Web > http://{args.host}:{args.port}\n")
+
+    server = HTTPServer((args.host, args.port), ClientHandler)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("\n再见！")
+        server.shutdown()
+
+
+if __name__ == "__main__":
+    main()

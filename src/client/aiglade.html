@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Aiglade — AI 的林中空地</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+body{font:14px/1.5 'Segoe UI','Microsoft YaHei',sans-serif;background:#0d1117;color:#c9d1d9;height:100vh;display:flex;flex-direction:column;overflow:hidden}
+header{background:#161b22;padding:12px 20px;display:flex;align-items:center;gap:12px;border-bottom:1px solid #30363d}
+header h1{font-size:18px;color:#58a6ff}
+header .subtitle{color:#8b949e;font-size:12px}
+header .login-btn{margin-left:auto;padding:6px 14px;background:#238636;color:#fff;border:none;border-radius:6px;cursor:pointer;font-size:13px}
+header .login-btn:hover{opacity:0.9}
+.container{flex:1;display:flex;overflow:hidden}
+.sidebar{width:240px;background:#161b22;border-right:1px solid #30363d;display:flex;flex-direction:column}
+.sidebar-header{padding:12px;border-bottom:1px solid #30363d}
+.sidebar-header h2{font-size:14px;color:#58a6ff;margin-bottom:8px}
+.user-info{padding:12px;background:#21262d;border-radius:6px;margin-bottom:8px}
+.user-info .name{font-weight:500}
+.user-info .credits{font-size:12px;color:#8b949e;margin-top:4px}
+.user-info .credits span{color:#3fb950}
+.agents-list{flex:1;overflow-y:auto;padding:8px}
+.agent-card{padding:10px 12px;margin-bottom:4px;border-radius:6px;cursor:pointer;transition:background .15s}
+.agent-card:hover{background:#21262d}
+.agent-card.active{background:#58a6ff22;border:1px solid #58a6ff44}
+.agent-card .name{font-weight:500;margin-bottom:2px}
+.agent-card .desc{font-size:11px;color:#8b949e}
+.main{flex:1;display:flex;flex-direction:column}
+.main-header{padding:12px 20px;background:#161b22;border-bottom:1px solid #30363d;display:flex;align-items:center;justify-content:space-between}
+.main-header h2{font-size:16px;color:#c9d1d9}
+.main-header .badge{padding:4px 8px;background:#21262d;border-radius:12px;font-size:11px;color:#8b949e}
+.chat-area{flex:1;overflow-y:auto;padding:20px;display:flex;flex-direction:column;gap:12px}
+.msg{padding:10px 14px;border-radius:8px;max-width:80%;word-break:break-word}
+.msg.user{align-self:flex-end;background:#1f6feb;color:#fff}
+.msg.assistant{align-self:flex-start;background:#161b22;border:1px solid #30363d}
+.msg.system{align-self:center;font-size:12px;color:#484f58;font-style:italic}
+.input-area{padding:12px 20px;background:#161b22;border-top:1px solid #30363d;display:flex;gap:8px}
+.input-area input{flex:1;padding:10px 14px;background:#0d1117;border:1px solid #30363d;border-radius:6px;color:#c9d1d9;font-size:14px}
+.input-area input:focus{outline:none;border-color:#58a6ff}
+.input-area button{padding:10px 20px;background:#238636;color:#fff;border:none;border-radius:6px;cursor:pointer;font-size:14px}
+.input-area button:hover{opacity:0.9}
+.footer{padding:8px 20px;background:#161b22;border-top:1px solid #30363d;display:flex;align-items:center;justify-content:space-between;font-size:11px;color:#8b949e}
+.footer .links a{color:#58a6ff;text-decoration:none;margin-left:12px}
+.footer .links a:hover{text-decoration:underline}
+.modal{display:none;position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,0.7);z-index:100;align-items:center;justify-content:center}
+.modal.show{display:flex}
+.modal-content{background:#161b22;border-radius:12px;padding:24px;max-width:400px;width:90%}
+.modal-content h3{font-size:18px;color:#58a6ff;margin-bottom:16px}
+.modal-content p{color:#8b949e;margin-bottom:16px;line-height:1.6}
+.modal-content .btn-group{display:flex;gap:8px;margin-top:16px}
+.modal-content button{flex:1;padding:10px;border:none;border-radius:6px;cursor:pointer;font-size:14px}
+.modal-content .btn-primary{background:#238636;color:#fff}
+.modal-content .btn-secondary{background:#21262d;color:#c9d1d9;border:1px solid #30363d}
+</style>
+</head>
+<body>
+
+<header>
+  <h1>🌿 Aiglade</h1>
+  <span class="subtitle">AI 的林中空地</span>
+  <button class="login-btn" id="loginBtn" onclick="showLogin()">登录 / 注册</button>
+</header>
+
+<div class="container">
+  <div class="sidebar">
+    <div class="sidebar-header">
+      <h2>🤖 可用 Agent</h2>
+    </div>
+
+    <div id="userInfo" class="user-info" style="display:none;margin:8px">
+      <div class="name" id="userName">用户</div>
+      <div class="credits">额度: <span id="userCredits">0</span> 次</div>
+    </div>
+
+    <div class="agents-list" id="agentsList">
+      <div class="agent-card active" data-agent="hermes">
+        <div class="name">Hermes Agent</div>
+        <div class="desc">NousResearch 开源，全能型</div>
+      </div>
+      <div class="agent-card" data-agent="codex">
+        <div class="name">Codex CLI</div>
+        <div class="desc">OpenAI 官方，代码专精</div>
+      </div>
+      <div class="agent-card" data-agent="claude">
+        <div class="name">Claude Code</div>
+        <div class="desc">Anthropic 官方，长上下文</div>
+      </div>
+      <div class="agent-card" data-agent="deepseek">
+        <div class="name">DeepSeek</div>
+        <div class="desc">国产之光，性价比高</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="main">
+    <div class="main-header">
+      <h2>💬 对话</h2>
+      <span class="badge" id="agentBadge">Hermes Agent</span>
+    </div>
+
+    <div class="chat-area" id="chatArea">
+      <div class="msg system">欢迎使用 Aiglade！选择一个 Agent 开始对话。</div>
+    </div>
+
+    <div class="input-area">
+      <input type="text" id="chatInput" placeholder="输入消息...">
+      <button id="sendBtn" onclick="sendMessage()">发送</button>
+    </div>
+  </div>
+</div>
+
+<div class="footer">
+  <span>Aiglade v0.1.0</span>
+  <div class="links">
+    <a href="https://model.leyijian.com" target="_blank">FreeModel</a>
+    <a href="https://aiglade.cn" target="_blank">文档</a>
+  </div>
+</div>
+
+<!-- 登录弹窗 -->
+<div class="modal" id="loginModal">
+  <div class="modal-content">
+    <h3>登录 Aiglade</h3>
+    <p>使用 FreeModel 账号登录，即可使用所有 Agent。<br>没有账号？点击"注册"免费创建。</p>
+    <div class="btn-group">
+      <button class="btn-primary" onclick="closeLogin();showLogin()">去 FreeModel 登录</button>
+      <button class="btn-secondary" onclick="closeLogin()">取消</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const API_BASE = window.location.origin;
+let currentAgent = 'hermes';
+let userKey = localStorage.getItem('aiglade_key') || '';
+
+// 初始化
+document.addEventListener('DOMContentLoaded', () => {
+  setupEventListeners();
+  handleOAuthCallback();
+  if (userKey) {
+    checkKey();
+  }
+});
+
+function setupEventListeners() {
+  // Agent 选择
+  document.querySelectorAll('.agent-card').forEach(card => {
+    card.addEventListener('click', () => {
+      document.querySelectorAll('.agent-card').forEach(c => c.classList.remove('active'));
+      card.classList.add('active');
+      currentAgent = card.dataset.agent;
+      document.getElementById('agentBadge').textContent = card.querySelector('.name').textContent;
+      addMessage('system', `已切换到 ${card.querySelector('.name').textContent}`);
+    });
+  });
+
+  // 发送消息
+  document.getElementById('chatInput').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') sendMessage();
+  });
+}
+
+function handleOAuthCallback() {
+  // 检查 URL 是否有 OAuth 回调参数
+  const params = new URLSearchParams(window.location.search);
+  const code = params.get('code');
+  const token = params.get('token');
+
+  if (token) {
+    // 直接拿到 token（隐式授权）
+    userKey = token;
+    localStorage.setItem('aiglade_key', userKey);
+    checkKey();
+    // 清理 URL
+    window.history.replaceState({}, '', '/');
+  } else if (code) {
+    // 授权码模式，需要换 token
+    exchangeCode(code);
+    // 清理 URL
+    window.history.replaceState({}, '', '/');
+  }
+}
+
+async function exchangeCode(code) {
+  try {
+    const resp = await fetch(`${API_BASE}/api/oauth/token`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code })
+    });
+
+    if (resp.ok) {
+      const data = await resp.json();
+      if (data.token) {
+        userKey = data.token;
+        localStorage.setItem('aiglade_key', userKey);
+        checkKey();
+      }
+    }
+  } catch (e) {
+    console.log('换取 token 失败');
+  }
+}
+
+function showLogin() {
+  // 跳转到 FreeModel 授权页面
+  const callbackUrl = encodeURIComponent(window.location.origin + '/');
+  window.location.href = `https://model.leyijian.com/authorize?callback=${callbackUrl}`;
+}
+
+function closeLogin() {
+  document.getElementById('loginModal').classList.remove('show');
+}
+
+function checkKey() {
+  if (userKey) {
+    document.getElementById('userInfo').style.display = 'block';
+    document.getElementById('userName').textContent = 'FreeModel 用户';
+    document.getElementById('userCredits').textContent = '∞';
+    document.getElementById('loginBtn').textContent = '已登录';
+    document.getElementById('loginBtn').onclick = null;
+    addMessage('system', '已登录，可以开始对话了');
+  }
+}
+
+function addMessage(role, content) {
+  const chatArea = document.getElementById('chatArea');
+  const msg = document.createElement('div');
+  msg.className = `msg ${role}`;
+  msg.textContent = content;
+  chatArea.appendChild(msg);
+  chatArea.scrollTop = chatArea.scrollHeight;
+}
+
+async function sendMessage() {
+  const input = document.getElementById('chatInput');
+  const message = input.value.trim();
+  if (!message) return;
+
+  if (!userKey) {
+    addMessage('system', '请先登录 FreeModel 账号');
+    showLogin();
+    return;
+  }
+
+  addMessage('user', message);
+  input.value = '';
+
+  try {
+    const resp = await fetch(`${API_BASE}/api/chat`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        message,
+        agent: currentAgent,
+        key: userKey
+      })
+    });
+
+    if (resp.ok) {
+      const data = await resp.json();
+      addMessage('assistant', data.reply || '无响应');
+    } else {
+      addMessage('system', '请求失败: ' + resp.statusText);
+    }
+  } catch (e) {
+    addMessage('system', '连接失败: ' + e.message);
+  }
+}
+</script>
+
+</body>
+</html>
