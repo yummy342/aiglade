@@ -10,7 +10,7 @@
 
 | # | 模块 | 内容 | 验收 |
 |---|------|------|------|
-| M1 | 数据层 | SQLite 建表（rooms / tasks / agents / room_roles / room_messages）+ Pydantic 模型 | `sqlite3 aiglade.db ".tables"` 出 5 张表 |
+| M1 | 数据层 | PostgreSQL 建表（rooms / tasks / agents / room_roles / room_messages）+ Pydantic 模型 + asyncpg 连接池 | `\dt` 出 5 张表 + GIN 索引生效 |
 | M2 | CLI 入口 | `aiglade room open/list/watch/close/task assign` 5 个命令 | 命令 help 输出完整，能 open 一个 room |
 | M3 | Room 创建 + CLI 拉起 | `room open --cli=hermes1,hermes2` 启动 N 个独立进程（独立 --workspace-dir） | 两个 hermes 进程都在跑，ps 可见 |
 | M4 | 共享 message log | Room 内所有人 → CLI 的消息、CLI 思考、CLI→Skill 调度、Skill 回执、CLI→人 全部落 RoomMessage | 一个端到端 demo 跑完，5+ 条 message 入库 |
@@ -51,7 +51,7 @@ $ aiglade room open --name=demo --cli=hermes1 --skill=echo
 | 风险 | 影响 | 缓解 |
 |------|------|------|
 | **CLI agent 多进程内存爆炸** | 启动 5 个 hermes 各占 500MB → 服务器 OOM | W1 限制 cli_count ≤ 3，W2 改共享 model config |
-| **Room message 写入瓶颈** | 高频 tool call → SQLite 写慢 → CLI 卡顿 | W1 限频（每 skill call 才落 message，不每 LLM token 都落）；W2 接 Pub/Sub 异步写 |
+| **Room message 写入瓶颈** | 高频 tool call → PG 写慢 → CLI 卡顿 | W1 限频（每 skill call 才落 message，不每 LLM token 都落）+ asyncpg 批量写入；W2 接 Pub/Sub 异步写 |
 | **CLI 思考过程泄露到 log 的隐私问题** | 敏感 prompt 落到 RoomMessage DB | W1 加 redact 配置（用户声明敏感字段）；W2 支持 message 加密 |
 
 ### 2.2 中风险（M 优先级）
@@ -76,7 +76,7 @@ $ aiglade room open --name=demo --cli=hermes1 --skill=echo
 
 ### Day 1-2：M1 数据层
 
-- 建 `src/agent/room/` 包：`models.py` (Pydantic) + `db.py` (SQLite 操作) + `schema.sql`
+- 建 `src/agent/room/` 包：`models.py` (Pydantic) + `db.py` (asyncpg 连接池) + `schema.sql` (PostgreSQL DDL)
 - 写最小单测：CRUD 5 张表
 
 ### Day 3-4：M2 CLI 入口 + M3 Room 创建
@@ -116,7 +116,7 @@ $ aiglade room open --name=demo --cli=hermes1 --skill=echo
 |------|------|------|
 | hermes-agent 可独立 --workspace-dir 启动 | `agents/hermes/cli.py` 改造 | 评估中（W1 Day 3 开始） |
 | FreeModel provider trace_id 透传 | 已有 | OK |
-| SQLite in aiglade 已有惯例 | `~/.aiglade/` 配置目录 | OK |
+| PostgreSQL 可用 | 部署 PG 16（docker / 云 RDS）+ aiglade connection string | W1 Day 1 准备 |
 | aiglade 单 HTML 前端结构 | `src/client/aiglade.html` | OK（W1 Day 8 复用） |
 | mcshared recall 用于 room context 加载 | mcshared API | 评估（W1 暂用 DB，W2 接 mcshared） |
 
@@ -134,7 +134,7 @@ $ aiglade room open --name=demo --cli=hermes1 --skill=echo
 
 ## 六、成功指标（W1 完成时）
 
-- [ ] 5 张表 DB 跑通，sqlite3 能查
+- [ ] 5 张表 DB 跑通，`psql` 能查 + GIN 索引生效
 - [ ] `aiglade room open --cli=hermes1,hermes2` 启动 2 个独立 hermes 进程
 - [ ] 一个 demo 场景：人指挥 → CLI 拆 → CLI 调 echo skill → 回执 → 人看结果
 - [ ] 浏览器 aiglade.html 进 Room 视图，能看到完整 5+ 条消息时间线

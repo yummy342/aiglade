@@ -295,89 +295,111 @@ def cmd_room_open(name: str, goal: str, cli_count: int = 1):
 
 ---
 
-## 五、存储（SQLite schema）
+## 五、存储（PostgreSQL schema）
+
+选型理由：Room 是高频写入（每个 tool call 一条 message）+ 多 CLI agent 并发 + JSONB 检索 + 未来全文搜索。SQLite 不够用，直接 PostgreSQL。
 
 ```sql
 CREATE TABLE rooms (
-    id TEXT PRIMARY KEY,
-    name TEXT NOT NULL,
-    goal TEXT,
-    status TEXT NOT NULL DEFAULT 'active',
-    created_at TEXT NOT NULL,
-    closed_at TEXT,
-    owner TEXT NOT NULL DEFAULT 'default',
-    tags TEXT,                       -- JSON array
-    budget_tokens INTEGER DEFAULT 100000
+    id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    name            TEXT NOT NULL,
+    goal            TEXT,
+    status          TEXT NOT NULL DEFAULT 'active',  -- active/paused/closed
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    closed_at       TIMESTAMPTZ,
+    owner           TEXT NOT NULL DEFAULT 'default',
+    tags            TEXT[] NOT NULL DEFAULT '{}',
+    budget_tokens   INTEGER NOT NULL DEFAULT 100000
 );
 
 CREATE TABLE tasks (
-    id TEXT PRIMARY KEY,
-    room_id TEXT NOT NULL REFERENCES rooms(id),
-    title TEXT NOT NULL,
-    description TEXT,
-    assigned_role_id TEXT,
-    status TEXT NOT NULL DEFAULT 'pending',
-    depends_on TEXT,                 -- JSON array
-    result_message_id TEXT,
-    artifacts TEXT,                  -- JSON
-    created_at TEXT NOT NULL,
-    started_at TEXT,
-    completed_at TEXT,
-    token_used INTEGER DEFAULT 0,
-    tool_calls INTEGER DEFAULT 0
+    id                  UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    room_id             UUID NOT NULL REFERENCES rooms(id) ON DELETE CASCADE,
+    title               TEXT NOT NULL,
+    description         TEXT,
+    assigned_role_id    UUID,                        -- 不外键，role 可能跨 room
+    status              TEXT NOT NULL DEFAULT 'pending',
+    depends_on          UUID[] NOT NULL DEFAULT '{}',
+    result_message_id   UUID,
+    artifacts           JSONB NOT NULL DEFAULT '{}',
+    created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    started_at          TIMESTAMPTZ,
+    completed_at        TIMESTAMPTZ,
+    token_used          INTEGER NOT NULL DEFAULT 0,
+    tool_calls          INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE agents (
-    id TEXT PRIMARY KEY,
-    name TEXT NOT NULL,
-    agent_type TEXT NOT NULL,        -- 'cli' | 'skill'
-    launch TEXT NOT NULL,            -- JSON
-    description TEXT,
-    schema TEXT,                     -- JSON
-    max_concurrent INTEGER DEFAULT 1,
-    cooldown_seconds INTEGER DEFAULT 0
+    id                  TEXT PRIMARY KEY,
+    name                TEXT NOT NULL,
+    agent_type          TEXT NOT NULL,           -- 'cli' | 'skill'
+    launch              JSONB NOT NULL,
+    description         TEXT,
+    schema              JSONB,
+    max_concurrent      INTEGER NOT NULL DEFAULT 1,
+    cooldown_seconds    INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE room_roles (
-    id TEXT PRIMARY KEY,
-    room_id TEXT NOT NULL REFERENCES rooms(id),
-    agent_id TEXT REFERENCES agents(id),
-    role_type TEXT NOT NULL,         -- 'human' | 'cli' | 'skill'
-    display_name TEXT NOT NULL,
-    description TEXT,
-    can_direct_message_human BOOLEAN DEFAULT 1,
-    can_be_directly_addressed_by_human BOOLEAN DEFAULT 1,
-    can_call_skill BOOLEAN DEFAULT 1,
-    instance_id TEXT,
-    joined_at TEXT NOT NULL,
-    left_at TEXT
+    id                                  UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    room_id                             UUID NOT NULL REFERENCES rooms(id) ON DELETE CASCADE,
+    agent_id                            TEXT REFERENCES agents(id),
+    role_type                           TEXT NOT NULL,   -- 'human' | 'cli' | 'skill'
+    display_name                        TEXT NOT NULL,
+    description                         TEXT,
+    can_direct_message_human            BOOLEAN NOT NULL DEFAULT TRUE,
+    can_be_directly_addressed_by_human  BOOLEAN NOT NULL DEFAULT TRUE,
+    can_call_skill                      BOOLEAN NOT NULL DEFAULT TRUE,
+    instance_id                         TEXT,
+    joined_at                           TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    left_at                             TIMESTAMPTZ
 );
 
 CREATE TABLE room_messages (
-    id TEXT PRIMARY KEY,
-    room_id TEXT NOT NULL REFERENCES rooms(id),
-    from_role_id TEXT NOT NULL REFERENCES room_roles(id),
-    to_role_ids TEXT,                -- JSON array, [] = broadcast
-    kind TEXT NOT NULL,
-    content TEXT NOT NULL,
-    instruct TEXT,                   -- JSON
-    visible_to_role_ids TEXT,        -- JSON, NULL = 全部
-    created_at TEXT NOT NULL,
-    token_used INTEGER DEFAULT 0,
-    parent_message_id TEXT,
-    artifacts TEXT                   -- JSON
+    id                  UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    room_id             UUID NOT NULL REFERENCES rooms(id) ON DELETE CASCADE,
+    from_role_id        UUID NOT NULL,
+    to_role_ids         UUID[] NOT NULL DEFAULT '{}',
+    kind                TEXT NOT NULL,
+    content             TEXT NOT NULL,
+    instruct            JSONB NOT NULL DEFAULT '{}',
+    visible_to_role_ids UUID[],                          -- NULL = 全部
+    created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    token_used          INTEGER NOT NULL DEFAULT 0,
+    parent_message_id   UUID,
+    artifacts           JSONB NOT NULL DEFAULT '{}'
 );
 
-CREATE INDEX idx_tasks_room ON tasks(room_id);
-CREATE INDEX idx_tasks_status ON tasks(status);
-CREATE INDEX idx_messages_room ON room_messages(room_id);
-CREATE INDEX idx_messages_created ON room_messages(created_at);
-CREATE INDEX idx_roles_room ON room_roles(room_id);
+-- RoomMessage 是写热点：用 BRIN 索引按时间检索
+CREATE INDEX idx_messages_room_created ON room_messages (room_id, created_at DESC);
+CREATE INDEX idx_messages_kind ON room_messages (kind);
+CREATE INDEX idx_tasks_room_status ON tasks (room_id, status);
+CREATE INDEX idx_roles_room ON room_roles (room_id);
+CREATE INDEX idx_rooms_status ON rooms (status) WHERE status != 'closed';
+CREATE INDEX idx_agents_type ON agents (agent_type);
+
+-- GIN 索引：JSONB 字段检索
+CREATE INDEX idx_messages_instruct ON room_messages USING GIN (instruct);
+CREATE INDEX idx_tasks_artifacts ON tasks USING GIN (artifacts);
+
+-- 全文搜索（Room log 检索，W2 启用）
+CREATE INDEX idx_messages_content_fts ON room_messages USING GIN (to_tsvector('simple', content));
 ```
+
+**关键选型说明**
+
+| 选择 | 理由 |
+|------|------|
+| UUID 主键 | Room 跨进程，UUID 避免冲突 |
+| JSONB 而非 JSON text | 支持 GIN 索引 + JSON 路径查询 |
+| `TIMESTAMPTZ` 而非 `TEXT` | 时区安全，便于跨地区部署 |
+| BRIN / GIN 索引 | RoomMessage 高频写，BRIN 比 B-tree 紧凑；JSONB 用 GIN |
+| `tasks.assigned_role_id` 不外键 | role 可跨 room，软引用 |
+| `ON DELETE CASCADE` 在 room | room 关闭自动清理关联数据 |
 
 ---
 
 ## 六、阶段 3 交付
 
-本文 = 完整数据模型 + SQLite schema。
+本文 = 完整数据模型 + PostgreSQL schema。
 阶段 4 = 在此基础上选 MVP 范围 + 排风险 + 路线图。

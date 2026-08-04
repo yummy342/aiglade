@@ -140,10 +140,10 @@ aiglade skill register --name=crawler --type=http --endpoint=...
 
 ### 5.3 Room 持久化
 
-**A. SQLite**：单文件、零运维，跟 aiglade 现有 SQLite 习惯一致
-**B. Postgres**：支持多人协作、需要部署
+**A. SQLite**：单文件、零运维
+**B. PostgreSQL**：并发写、JSONB、全文搜索、行级锁
 
-**倾向 A（SQLite）**：单用户阶段够用，W2 升级。
+**选 B（PostgreSQL）**：Room 高频写 + 多 agent 并发 + JSONB 检索 + 未来全文搜索，SQLite 不够用，直接上 PG 16。
 
 ---
 
