@@ -24,10 +24,13 @@ schema.sql ← db.py 启动时执行（CREATE TABLE IF NOT EXISTS）
 ```
 
 外部依赖：
-- `asyncpg`（连接池）
-- `pydantic` ≥ 2.0
+- `asyncpg` ≥ 0.29（连接池）—— **当前 aiglade requirements.txt 未含，需 Day 1 加**
+- `pydantic` ≥ 2.0（确认 src/agent/message.py 用的是 v2 语法）
+- `pytest-asyncio` ≥ 0.23（测试用）
 - 复用 `src/agent/message.py` 的 `PipelineMessage` 双通道结构
 - 复用 `src/agent/guard.py` 的 `PipelineGuard` 熔断
+
+**Day 1 必做**：`pip install asyncpg pytest-asyncio` + 更新 `requirements.txt`。
 
 ---
 
@@ -114,6 +117,8 @@ class Room(BaseModel):
 class RoomMessage(BaseModel):
     id: UUID
     room_id: UUID
+    seq: int                    # 房间内自增序号（BIGSERIAL），保证时序
+    trace_id: str | None = None # 贯穿 FreeModel trace，方便跨层追踪
     from_role_id: UUID
     to_role_ids: list[UUID] = []
     kind: MessageKind
@@ -130,6 +135,8 @@ class RoomMessage(BaseModel):
 - room_id 必须存在（FK 由 PG 保证）
 - from_role_id 必须属于 room_id
 - Skill agent 消息必须指定 to_role_ids（不能 broadcast）
+- seq 由 PG trigger/sequence 自动生成，调用方不传
+- trace_id 透传上游（CLI 推理时从 FreeModel response 拿）
 ```
 
 完整模型见 `docs/research/2026-08-05-room-data-model.md` §二。
@@ -220,9 +227,45 @@ tests/integration/test_echo_skill.py
 | PG 连接失败 | aiglade.py 启动时 fail-fast，提示用户检查 PG |
 | room_id 不存在 | append_message → raise RoomNotFound → CLI 不创建 |
 | Skill agent 尝试广播 | emit() 校验 → raise InvalidVisibility → 落错误 log |
-| Token 超 budget | message_bus 检查 room.budget_tokens → 熔断 + 提示 |
-| CLI 进程崩溃 | subprocess.Popen pid 文件 + 启动时清理孤儿进程 |
+| Token 超 budget | **降级策略**：80% 警告继续 + emit SYSTEM message；100% 强制 stop Room |
+| Skill agent 进程崩溃 | watcher 检测 exit → 自动 emit SYSTEM message（kind=system, content="skill X crashed"） |
+| CLI 进程崩溃 | subprocess.Popen pid 文件 + 启动时清理孤儿进程 + emit SYSTEM |
 | file:// 不存在 | message_bus 校验 artifacts 路径 → 跳过 + 警告 |
+| 多 CLI 并发写 | emit() 内部走事务：`async with pool.acquire() as conn: async with conn.transaction():` |
+
+**emit() 事务模板**（关键代码片段）：
+
+```python
+async def emit(pool, room_id, from_role, kind, content, ...):
+    """所有消息统一入口，事务包裹保证原子性 + seq 自增。"""
+    async with pool.acquire() as conn:
+        async with conn.transaction():
+            # 1. 权限校验（Skill agent 不能 broadcast）
+            if from_role.role_type == RoleType.SKILL and not to_role_ids:
+                raise InvalidVisibility("Skill agent must specify to_role_ids")
+
+            # 2. token budget 检查（80% 警告 / 100% 熔断）
+            room = await conn.fetchrow("SELECT budget_tokens FROM rooms WHERE id=$1", room_id)
+            used = await conn.fetchval(
+                "SELECT COALESCE(SUM(token_used), 0) FROM room_messages WHERE room_id=$1",
+                room_id
+            )
+            if used + token_used >= room["budget_tokens"]:
+                await conn.execute("UPDATE rooms SET status='closed' WHERE id=$1", room_id)
+                raise TokenBudgetExceeded(f"Room {room_id} budget exceeded")
+
+            # 3. 插入（seq 由 PG BIGSERIAL 自动生成）
+            row = await conn.fetchrow(
+                """
+                INSERT INTO room_messages
+                  (room_id, from_role_id, to_role_ids, kind, content, instruct, ...)
+                VALUES ($1, $2, $3, $4, $5, $6, ...)
+                RETURNING id, seq, created_at
+                """,
+                room_id, from_role.id, to_role_ids or [], kind.value, content, json.dumps(instruct), ...
+            )
+            return RoomMessage(id=row["id"], seq=row["seq"], created_at=row["created_at"], ...)
+```
 
 ---
 
@@ -260,15 +303,42 @@ tests/integration/test_echo_skill.py
 
 ---
 
-## 十、风险回顾（取自 roadmap）
+## 十、可观测性 + 风险回顾
+
+### 10.1 可观测性（W1 必须落地）
+
+**结构化日志字段**（每条 emit 都打）：
+```python
+logger.info("room.emit", extra={
+    "room_id": str(room_id),
+    "seq": seq,
+    "kind": kind.value,
+    "from_role": from_role.display_name,
+    "token_used": token_used,
+    "trace_id": trace_id,
+    "latency_ms": (now - start).total_seconds() * 1000,
+})
+```
+
+**Metrics**（暴露 `/metrics` 端点，W2 接 Prometheus）：
+- `room_messages_total{kind, room_id}` — Counter
+- `room_token_used_total{room_id}` — Counter
+- `room_budget_remaining{room_id}` — Gauge
+- `room_emit_latency_ms{room_id}` — Histogram
+- `room_active_count` — Gauge
+
+**Trace**：trace_id 贯穿 FreeModel → RoomMessage → UI，方便一条线追踪。
+
+### 10.2 风险回顾（取自 roadmap）
 
 - **H**：多进程内存爆炸 → cli_count ≤ 3 + 监控
 - **H**：写入瓶颈 → asyncpg 批量 + W2 Pub/Sub
-- **H**：隐私泄露 → redact_keys 自动清洗
+- **H**：隐私泄露 → redact_keys 自动清洗（递归 dict/list，匹配字段名替换 `***`）
 - **M**：信息过载 → 默认折叠 CLI_THINKING
 - **M**：协议不统一 → W1 只 sub-CLI，MCP W2
 - **M**：跨 session 状态 → W1 DB 加载，W2 mcshared recall
 - **M**：Token 计量 → 从 FreeModel response 取真实值
+- **M**：CI 环境 PG → `.github/workflows/ci.yml` 加 `services: postgres:16`
 
 ---
 
