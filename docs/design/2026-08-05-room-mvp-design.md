@@ -1,0 +1,302 @@
+# aiglade Room MVP — 设计文档
+
+**目的**：把 research 4 份文档的结论落地为可实施的具体设计。动手前必读。
+
+---
+
+## 一、模块拆分
+
+```
+src/agent/room/
+├── __init__.py        公开 API: Room / Task / RoomRole / RoomMessage / Agent
+├── models.py          Pydantic 模型（7 实体），与 PG schema 一一对应
+├── schema.sql         PostgreSQL DDL（5 张表 + 索引）
+├── db.py              asyncpg 连接池 + CRUD 函数（async）
+├── repo.py            高级操作（事务、跨表查询、对账）
+├── message_bus.py     所有 CLI/Skill/Human 消息统一入口（落 RoomMessage）
+└── cli.py             aiglade.py 调用：room/task 子命令实现
+```
+
+依赖关系：
+```
+models.py ← db.py ← repo.py ← message_bus.py / cli.py
+schema.sql ← db.py 启动时执行（CREATE TABLE IF NOT EXISTS）
+```
+
+外部依赖：
+- `asyncpg`（连接池）
+- `pydantic` ≥ 2.0
+- 复用 `src/agent/message.py` 的 `PipelineMessage` 双通道结构
+- 复用 `src/agent/guard.py` 的 `PipelineGuard` 熔断
+
+---
+
+## 二、接口契约（核心函数签名）
+
+### 2.1 db.py — 连接池 + CRUD
+
+```python
+# db.py 公开 API
+async def init_pool(dsn: str, min_size: int = 2, max_size: int = 10) -> Pool
+async def close_pool(pool: Pool) -> None
+
+# Room
+async def create_room(pool: Pool, name: str, goal: str, owner: str = "default") -> Room
+async def get_room(pool: Pool, room_id: UUID) -> Room | None
+async def list_rooms(pool: Pool, status: str | None = None) -> list[Room]
+async def close_room(pool: Pool, room_id: UUID) -> None
+
+# Task
+async def create_task(pool: Pool, room_id: UUID, title: str, ...) -> Task
+async def assign_task(pool: Pool, task_id: UUID, role_id: UUID) -> Task
+async def update_task_status(pool: Pool, task_id: UUID, status: TaskStatus) -> Task
+
+# RoomRole
+async def add_role(pool: Pool, room_id: UUID, agent_id: str, role_type: RoleType, ...) -> RoomRole
+async def list_roles(pool: Pool, room_id: UUID) -> list[RoomRole]
+
+# RoomMessage
+async def append_message(pool: Pool, msg: RoomMessage) -> None
+async def list_messages(pool: Pool, room_id: UUID, since: datetime | None = None, limit: int = 100) -> list[RoomMessage]
+
+# Agent
+async def register_agent(pool: Pool, agent: Agent) -> None
+async def get_agent(pool: Pool, agent_id: str) -> Agent | None
+async def list_agents(pool: Pool, agent_type: AgentType | None = None) -> list[Agent]
+```
+
+### 2.2 message_bus.py — 消息统一入口
+
+```python
+async def emit(
+    pool: Pool,
+    room_id: UUID,
+    from_role: RoomRole,
+    kind: MessageKind,
+    content: str,
+    instruct: dict | None = None,
+    to_role_ids: list[UUID] | None = None,
+    parent_message_id: UUID | None = None,
+    artifacts: dict | None = None,
+    token_used: int = 0,
+) -> RoomMessage
+```
+
+**单一入口**：所有 CLI / Skill / Human 消息都走 `emit()`，统一权限校验 + 日志 + 审计。
+
+### 2.3 cli.py — aiglade.py 子命令
+
+```python
+# aiglade room 子命令
+async def cmd_room_open(args) -> int       # 解析 --name --goal --cli --skill
+async def cmd_room_list(args) -> int       # 列出 Room
+async def cmd_room_watch(args) -> int      # tail -f RoomMessage
+async def cmd_room_close(args) -> int      # 关闭 Room
+async def cmd_task_assign(args) -> int     # 分配 Task 给 Role
+```
+
+---
+
+## 三、Pydantic 模型要点
+
+```python
+class Room(BaseModel):
+    id: UUID
+    name: str
+    goal: str
+    status: Literal["active", "paused", "closed"] = "active"
+    created_at: datetime
+    closed_at: datetime | None = None
+    owner: str = "default"
+    tags: list[str] = []
+    budget_tokens: int = 100_000
+
+class RoomMessage(BaseModel):
+    id: UUID
+    room_id: UUID
+    from_role_id: UUID
+    to_role_ids: list[UUID] = []
+    kind: MessageKind
+    content: str
+    instruct: dict = {}
+    visible_to_role_ids: list[UUID] | None = None  # None = 全可见
+    created_at: datetime
+    token_used: int = 0
+    parent_message_id: UUID | None = None
+    artifacts: dict[str, str] = {}  # file:// refs
+
+# 校验规则（关键）
+- kind 在枚举内
+- room_id 必须存在（FK 由 PG 保证）
+- from_role_id 必须属于 room_id
+- Skill agent 消息必须指定 to_role_ids（不能 broadcast）
+```
+
+完整模型见 `docs/research/2026-08-05-room-data-model.md` §二。
+
+---
+
+## 四、配置项
+
+```toml
+# ~/.aiglade/config.toml 新增
+[room]
+dsn = "postgresql://aiglade:aiglade@localhost:5432/aiglade"
+pool_min_size = 2
+pool_max_size = 10
+
+[room.cli]
+max_instances = 3              # 同一 Room 最多启动 N 个 CLI
+default_workspace_dir = "~/.aiglade/rooms/{room_id}"
+
+[room.message]
+redact_keys = ["api_key", "password", "token"]   # 自动 redact
+default_visibility = "all"     # "all" / "explicit"
+```
+
+读取：`aiglade.py cmd_room_open` 启动时 load config → init asyncpg pool。
+
+---
+
+## 五、PostgreSQL 部署
+
+```bash
+# W1 Day 1：开发机初始化
+docker run -d --name aiglade-pg \
+  -e POSTGRES_USER=aiglade \
+  -e POSTGRES_PASSWORD=aiglade \
+  -e POSTGRES_DB=aiglade \
+  -p 5432:5432 \
+  postgres:16
+
+# 初始化 schema
+psql "postgresql://aiglade:aiglade@localhost:5432/aiglade" \
+  -f src/agent/room/schema.sql
+
+# W3：生产化
+- 用云 RDS（避免 docker 漂移）
+- 加 connection string secret 管理
+- 启用 pgaudit（RoomMessage 审计）
+```
+
+---
+
+## 六、测试策略
+
+### 6.1 单元测试（pytest + pytest-asyncio）
+
+```
+tests/test_room_models.py     # Pydantic 校验规则
+tests/test_room_db.py         # asyncpg CRUD（用 docker PG 测试）
+tests/test_message_bus.py     # emit() 权限校验 + 可见性
+tests/test_room_cli.py        # subcommand 参数解析
+```
+
+### 6.2 集成测试（demo script）
+
+```
+tests/integration/test_echo_skill.py
+  1. 启动 aiglade room open --cli=hermes1 --skill=echo
+  2. 人发送："echo 你好"
+  3. 验证 RoomMessage 时间线 = 5 条
+  4. 验证 token_used > 0
+  5. 验证 room close 后 room_status = "closed"
+```
+
+### 6.3 验收指标
+
+- [ ] 5 张表创建成功（`\dt`）
+- [ ] 5 个 subcommand help 输出完整
+- [ ] `cmd_room_open` 启动 hermes 进程 ps 可见
+- [ ] 一个端到端 demo 跑通（echo skill）
+- [ ] 单测覆盖率 ≥ 80%（`pytest --cov`）
+
+---
+
+## 七、错误处理
+
+| 错误 | 处理 |
+|------|------|
+| PG 连接失败 | aiglade.py 启动时 fail-fast，提示用户检查 PG |
+| room_id 不存在 | append_message → raise RoomNotFound → CLI 不创建 |
+| Skill agent 尝试广播 | emit() 校验 → raise InvalidVisibility → 落错误 log |
+| Token 超 budget | message_bus 检查 room.budget_tokens → 熔断 + 提示 |
+| CLI 进程崩溃 | subprocess.Popen pid 文件 + 启动时清理孤儿进程 |
+| file:// 不存在 | message_bus 校验 artifacts 路径 → 跳过 + 警告 |
+
+---
+
+## 八、依赖现有 aiglade 代码
+
+| 复用 | 来源 |
+|------|------|
+| FreeModel provider | `providers/freemodel.py`（已有） |
+| PipelineMessage 双通道 | `src/agent/message.py`（已有） |
+| PipelineGuard 熔断 | `src/agent/guard.py`（已有） |
+| Workspace 沙箱 | `src/workspace/sandbox.py`（已有） |
+| aiglade.py CLI 框架 | `aiglade.py`（已有，扩展） |
+| 单 HTML 前端 | `src/client/aiglade.html`（已有，扩展） |
+
+**没有冲突**：Room 模块纯新增，不改现有代码（除 aiglade.py 加 subcommand）。
+
+---
+
+## 九、实施步骤（W1 每日任务）
+
+| 日 | 任务 | 验收 |
+|---|------|------|
+| 1 | docker 起 PG + schema.sql 导入 | `\dt` 出 5 表 |
+| 2 | models.py 7 实体 Pydantic + 单测 | pytest 通过 |
+| 3 | db.py asyncpg pool + CRUD + 单测 | pytest + 真 PG 通过 |
+| 4 | repo.py 高级查询（跨表 + 对账） | pytest |
+| 5 | message_bus.py emit() + 权限校验 + 单测 | pytest |
+| 6 | aiglade.py cmd_room_open/list/close + read_dsn | 命令 help 输出完整 |
+| 7 | cmd_room_watch（tail -f 风格） | 实时打印新 message |
+| 8 | cmd_task_assign + Task 状态机 | 手动 assign 跑通 |
+| 9 | 一键 demo script：open + emit + close | 跑完 5 条 message 入库 |
+| 10 | tests/integration/test_echo_skill.py | 端到端测试通过 |
+| 11 | bug 修复 + 文档同步 | CI 通过 |
+| 12 | W1 验收报告 + git tag v0.2-room-mvp | tag 推送 |
+
+---
+
+## 十、风险回顾（取自 roadmap）
+
+- **H**：多进程内存爆炸 → cli_count ≤ 3 + 监控
+- **H**：写入瓶颈 → asyncpg 批量 + W2 Pub/Sub
+- **H**：隐私泄露 → redact_keys 自动清洗
+- **M**：信息过载 → 默认折叠 CLI_THINKING
+- **M**：协议不统一 → W1 只 sub-CLI，MCP W2
+- **M**：跨 session 状态 → W1 DB 加载，W2 mcshared recall
+- **M**：Token 计量 → 从 FreeModel response 取真实值
+
+---
+
+## 十一、不在 MVP 范围（W2/W3 推）
+
+- 多 CLI agent 之间的 CLI→CLI 协作
+- DAG 任务依赖（schema 保留）
+- 真实爬虫/OCR 技能 agent（M6 仅 echo）
+- Pub/Sub 消息总线
+- 多租户权限
+- Room 跨 session 搜索
+- aiglade.html 加 Room 视图（W1 暂不写 UI，只验证 DB）
+
+---
+
+## 十二、文档地图
+
+```
+docs/
+├── research/
+│   ├── 2026-08-05-ai-workforce-benchmarks.md   ← 竞品
+│   ├── 2026-08-05-aiglade-current-state.md     ← 现状
+│   ├── 2026-08-05-room-data-model.md           ← 数据模型
+│   └── 2026-08-05-room-mvp-roadmap.md          ← 路线图
+├── design/
+│   └── 2026-08-05-room-mvp-design.md           ← 本文档
+└── room/                                        (W1 创建)
+    └── README.md                                ← 用户文档（Day 11）
+```
+
+下一步：按 §九 Day 1-2 顺序开工。
