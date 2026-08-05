@@ -229,6 +229,24 @@ def cmd_help():
     print("  config     配置 API Key")
     print("  version    版本信息")
     print("  help       帮助信息")
+    print("  room       Room 管理（room open/list/watch/close）")
+    print("  task       Task 管理（task assign）")
+
+
+def cmd_room(args):
+    """room 子命令路由，转发到 src.agent.room.cli.build_room_parser。"""
+    from src.agent.room.cli import build_room_parser
+    parser = build_room_parser()
+    parsed = parser.parse_args(args)
+    return parsed.func(parsed)
+
+
+def cmd_task(args):
+    """task 子命令路由，转发到 src.agent.room.cli.build_task_parser。"""
+    from src.agent.room.cli import build_task_parser
+    parser = build_task_parser()
+    parsed = parser.parse_args(args)
+    return parsed.func(parsed)
 
 
 def main():
@@ -252,6 +270,10 @@ def main():
         cmd_version()
     elif command == "help":
         cmd_help()
+    elif command == "room":
+        sys.exit(cmd_room(sys.argv[2:]))
+    elif command == "task":
+        sys.exit(cmd_task(sys.argv[2:]))
     else:
         print(f"未知命令: {command}")
         cmd_help()
