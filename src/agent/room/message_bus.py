@@ -1,0 +1,225 @@
+"""RoomMessage 统一入口
+
+所有 CLI / Skill / Human 消息都走 emit()：
+    - 事务包裹（PG 原子性）
+    - 权限校验（Skill 不能 broadcast）
+    - Token budget 检查（80% 警告 / 100% 熔断）
+    - 结构化日志（trace_id 贯穿）
+    - seq 由 PG BIGSERIAL 自动生成
+
+对应 docs/design/2026-08-05-room-mvp-design.md §七 + §十.1。
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import time
+from typing import Any
+from uuid import UUID, uuid4
+
+import asyncpg
+
+from .models import MessageKind, RoomMessage, RoomRole
+
+logger = logging.getLogger("aiglade.room.message_bus")
+
+
+class RoomError(Exception):
+    """Room 相关错误的基类。"""
+
+
+class InvalidVisibility(RoomError):
+    """Skill agent 尝试广播给所有 role。"""
+
+
+class TokenBudgetExceeded(RoomError):
+    """Room token 预算耗尽。"""
+
+
+class RoomNotFound(RoomError):
+    """room_id 不存在。"""
+
+
+async def emit(
+    pool: asyncpg.Pool,
+    room_id: UUID,
+    from_role: RoomRole,
+    kind: MessageKind,
+    content: str,
+    *,
+    to_role_ids: list[UUID] | None = None,
+    instruct: dict | None = None,
+    parent_message_id: UUID | None = None,
+    artifacts: dict[str, str] | None = None,
+    token_used: int = 0,
+    trace_id: str | None = None,
+) -> RoomMessage:
+    """统一 emit 入口。
+
+    Raises:
+        RoomNotFound: room_id 不存在
+        InvalidVisibility: Skill agent 尝试 broadcast
+        TokenBudgetExceeded: Room budget 耗尽
+    """
+    start = time.time()
+    instruct = instruct or {}
+    artifacts = artifacts or {}
+
+    # ─── 业务校验（事务外层做） ───
+    if from_role.role_type.value == "skill" and not to_role_ids:
+        raise InvalidVisibility(
+            f"Skill agent {from_role.display_name} must specify to_role_ids"
+        )
+
+    async with pool.acquire() as conn:
+        async with conn.transaction():
+            # 1. Room 存在 + budget 检查
+            room = await conn.fetchrow(
+                "SELECT budget_tokens, status FROM rooms WHERE id = $1 FOR UPDATE",
+                room_id,
+            )
+            if not room:
+                raise RoomNotFound(f"Room {room_id} not found")
+
+            used = await conn.fetchval(
+                "SELECT COALESCE(SUM(token_used), 0) FROM room_messages WHERE room_id = $1",
+                room_id,
+            )
+            projected = used + token_used
+            budget = room["budget_tokens"]
+
+            if projected >= budget:
+                # 100% 熔断：自动关闭 Room
+                await conn.execute(
+                    "UPDATE rooms SET status='closed', closed_at=NOW() "
+                    "WHERE id = $1 AND status != 'closed'",
+                    room_id,
+                )
+                await conn.execute(
+                    """
+                    INSERT INTO room_messages
+                      (room_id, from_role_id, kind, content)
+                    VALUES ($1, $2, 'system', $3)
+                    """,
+                    room_id, from_role.id,
+                    f"Token budget exceeded ({projected}/{budget}); Room closed",
+                )
+                raise TokenBudgetExceeded(
+                    f"Room {room_id} budget exceeded ({projected}/{budget})"
+                )
+
+            # 80% 警告：发 SYSTEM 消息（不阻塞）
+            if projected >= budget * 0.8 and used < budget * 0.8:
+                await conn.execute(
+                    """
+                    INSERT INTO room_messages
+                      (room_id, from_role_id, kind, content)
+                    VALUES ($1, $2, 'system', $3)
+                    """,
+                    room_id, from_role.id,
+                    f"Token usage at {projected}/{budget} (80% threshold)",
+                )
+
+            # 2. 插入主消息（seq 由 PG BIGSERIAL 自动生成）
+            row = await conn.fetchrow(
+                """
+                INSERT INTO room_messages
+                  (id, room_id, trace_id, from_role_id, to_role_ids, kind,
+                   content, instruct, parent_message_id, artifacts, token_used)
+                VALUES ($1, $2, $3, $4, $5, $6, $7, $8::jsonb, $9, $10::jsonb, $11)
+                RETURNING id, seq, created_at
+                """,
+                uuid4(), room_id, trace_id, from_role.id,
+                to_role_ids or [], kind.value, content,
+                json.dumps(instruct), parent_message_id,
+                json.dumps(artifacts), token_used,
+            )
+
+    msg = RoomMessage(
+        id=row["id"],
+        room_id=room_id,
+        seq=row["seq"],
+        trace_id=trace_id,
+        from_role_id=from_role.id,
+        to_role_ids=to_role_ids or [],
+        kind=kind,
+        content=content,
+        instruct=instruct,
+        artifacts=artifacts,
+        created_at=row["created_at"],
+        token_used=token_used,
+        parent_message_id=parent_message_id,
+    )
+
+    # ─── 结构化日志（§十.1） ───
+    logger.info("room.emit", extra={
+        "room_id": str(room_id),
+        "seq": msg.seq,
+        "kind": kind.value,
+        "from_role": from_role.display_name,
+        "token_used": token_used,
+        "trace_id": trace_id,
+        "latency_ms": (time.time() - start) * 1000,
+    })
+
+    return msg
+
+
+async def list_messages(
+    pool: asyncpg.Pool,
+    room_id: UUID,
+    since_seq: int | None = None,
+    limit: int = 100,
+) -> list[RoomMessage]:
+    """按 seq 倒序拉取（cursor-based）。"""
+    async with pool.acquire() as conn:
+        if since_seq is None:
+            rows = await conn.fetch(
+                """
+                SELECT id, room_id, seq, trace_id, from_role_id, to_role_ids,
+                       kind, content, instruct, visible_to_role_ids,
+                       created_at, token_used, parent_message_id, artifacts
+                FROM room_messages
+                WHERE room_id = $1
+                ORDER BY seq DESC
+                LIMIT $2
+                """,
+                room_id, limit,
+            )
+        else:
+            rows = await conn.fetch(
+                """
+                SELECT id, room_id, seq, trace_id, from_role_id, to_role_ids,
+                       kind, content, instruct, visible_to_role_ids,
+                       created_at, token_used, parent_message_id, artifacts
+                FROM room_messages
+                WHERE room_id = $1 AND seq > $2
+                ORDER BY seq DESC
+                LIMIT $3
+                """,
+                room_id, since_seq, limit,
+            )
+        return [_row_to_msg(r) for r in rows]
+
+
+def _row_to_msg(row: Any) -> RoomMessage:
+    return RoomMessage(
+        id=row["id"],
+        room_id=row["room_id"],
+        seq=row["seq"],
+        trace_id=row["trace_id"],
+        from_role_id=row["from_role_id"],
+        to_role_ids=list(row["to_role_ids"]),
+        kind=MessageKind(row["kind"]),
+        content=row["content"],
+        instruct=row["instruct"] if isinstance(row["instruct"], dict)
+                  else json.loads(row["instruct"]),
+        visible_to_role_ids=list(row["visible_to_role_ids"])
+                             if row["visible_to_role_ids"] is not None else None,
+        created_at=row["created_at"],
+        token_used=row["token_used"],
+        parent_message_id=row["parent_message_id"],
+        artifacts=row["artifacts"] if isinstance(row["artifacts"], dict)
+                   else json.loads(row["artifacts"]),
+    )
