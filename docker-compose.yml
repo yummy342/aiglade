@@ -1,0 +1,20 @@
+services:
+  postgres:
+    image: postgres:16
+    container_name: aiglade-pg
+    environment:
+      POSTGRES_USER: aiglade
+      POSTGRES_PASSWORD: aiglade
+      POSTGRES_DB: aiglade
+    ports:
+      - "5432:5432"
+    volumes:
+      - aiglade_pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U aiglade"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+volumes:
+  aiglade_pg_data:
