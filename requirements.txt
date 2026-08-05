@@ -1,2 +1,6 @@
 # R&D CLI 依赖
-# (零外部依赖 — 纯标准库)
+# Room 模块（PG + async）依赖：
+asyncpg>=0.29
+pytest-asyncio>=0.23
+
+# 其余模块尽量保持标准库
