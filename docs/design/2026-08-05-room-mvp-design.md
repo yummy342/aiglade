@@ -60,7 +60,10 @@ async def list_roles(pool: Pool, room_id: UUID) -> list[RoomRole]
 
 # RoomMessage
 async def append_message(pool: Pool, msg: RoomMessage) -> None
-async def list_messages(pool: Pool, room_id: UUID, since: datetime | None = None, limit: int = 100) -> list[RoomMessage]
+async def list_messages(pool: Pool, room_id: UUID, since_seq: int | None = None, limit: int = 100) -> list[RoomMessage]
+#                ^^^^^^^^^^^^^^^^
+# cursor 用 seq (BIGSERIAL) 而非 (created_at + id)，
+# 避免相同 created_at 漏/重，PG 索引 (room_id, seq) 直接 range scan
 
 # Agent
 async def register_agent(pool: Pool, agent: Agent) -> None
@@ -130,6 +133,14 @@ class RoomMessage(BaseModel):
     parent_message_id: UUID | None = None
     artifacts: dict[str, str] = {}  # file:// refs
 
+    @model_validator(mode="after")
+    def _skill_must_be_directed(self):
+        """结构性约束：SKILL_RESULT 必须指定 to_role_ids。
+        业务约束（Skill 不能 broadcast 给所有 role）在 emit() 事务里查 from_role.role_type 后判断。"""
+        if self.kind == MessageKind.SKILL_RESULT and not self.to_role_ids:
+            raise ValueError("SKILL_RESULT must specify to_role_ids")
+        return self
+
 # 校验规则（关键）
 - kind 在枚举内
 - room_id 必须存在（FK 由 PG 保证）
@@ -145,19 +156,29 @@ class RoomMessage(BaseModel):
 
 ## 四、配置项
 
+**DSN 来源**（按环境区分，避免明文泄漏）：
+
+| 环境 | 来源 | 示例 |
+|------|------|------|
+| 开发 | `~/.aiglade/config.toml` 明文 | `dsn = "postgresql://aiglade:aiglade@localhost:5432/aiglade"` |
+| 生产 | 环境变量 `AIGLADE_PG_DSN` 覆盖 | `export AIGLADE_PG_DSN="postgresql://..."` |
+| CI | `AIGLADE_PG_DSN`（GitHub Actions secret） | workflow env 注入 |
+
+读取优先级：`AIGLADE_PG_DSN` env > config.toml > 启动报错（缺 DSN）。
+
 ```toml
 # ~/.aiglade/config.toml 新增
 [room]
-dsn = "postgresql://aiglade:aiglade@localhost:5432/aiglade"
+dsn = "postgresql://aiglade:aiglade@localhost:5432/aiglade"  # 开发用，生产用 env
 pool_min_size = 2
 pool_max_size = 10
 
 [room.cli]
 max_instances = 3              # 同一 Room 最多启动 N 个 CLI
-default_workspace_dir = "~/.aiglade/rooms/{room_id}"
+default_workspace_dir = "~/.aiglade/rooms/{room_id}"  # Python str.format 展开
 
 [room.message]
-redact_keys = ["api_key", "password", "token"]   # 自动 redact
+redact_keys = ["api_key", "password", "token"]   # 自动 redact（递归 dict/list）
 default_visibility = "all"     # "all" / "explicit"
 ```
 
@@ -351,6 +372,12 @@ logger.info("room.emit", extra={
 - 多租户权限
 - Room 跨 session 搜索
 - aiglade.html 加 Room 视图（W1 暂不写 UI，只验证 DB）
+
+**向后兼容保证**：
+- `tasks.depends_on UUID[]` 字段 V1 写入 `[]`，V2 引入 DAG 时直接读旧数据当成"无依赖"
+- `room_messages.seq` V1 用 BIGSERIAL，V2 不变（外部 cursor 协议稳定）
+- `agents.launch JSONB` V1 写入 `{"kind":"cli","cmd":"..."}`，V2 新增 `kind` 值时旧数据不破坏
+- 新增字段一律 nullable 或带 default，不改既有 column 类型
 
 ---
 
