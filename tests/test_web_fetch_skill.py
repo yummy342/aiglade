@@ -60,13 +60,32 @@ def test_run_uses_fetch(monkeypatch):
     assert out["truncated"] is False
 
 
+def test_extract_links():
+    body = """
+    <a href="/a">A</a>
+    <a href='https://example.com/b#frag'>B</a>
+    <a href="mailto:x@y.z">mail</a>
+    <a href="javascript:void(0)">js</a>
+    <a href="doc.pdf">pdf</a>
+    <a href="#top">top</a>
+    """
+    links = mod.extract_links(body, "https://example.com/start")
+    assert links == ["https://example.com/a", "https://example.com/b"]
+
+
 class _Handler(BaseHTTPRequestHandler):
     def do_GET(self):
-        body = (
-            b"<html><head><title>Local</title></head><body>"
-            b"<h1>Hello</h1><script>var secret=1</script>"
-            b"<p>World &amp; more</p></body></html>"
-        )
+        if self.path == "/a":
+            body = b"<title>A</title><p>Page A</p>"
+        elif self.path == "/b":
+            body = b"<title>B</title><p>Page B</p>"
+        else:
+            body = (
+                b"<html><head><title>Local</title></head><body>"
+                b"<h1>Hello</h1><script>var secret=1</script>"
+                b"<a href='/a'>A</a><a href='/b'>B</a>"
+                b"<p>World &amp; more</p></body></html>"
+            )
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
@@ -75,6 +94,27 @@ class _Handler(BaseHTTPRequestHandler):
 
     def log_message(self, *args):
         pass
+
+
+def test_crawl_multiple_pages():
+    server = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        out = mod.run({
+            "input": f"http://127.0.0.1:{server.server_port}/",
+            "max_pages": 3,
+            "max_depth": 1,
+            "delay": 0,
+        })
+    finally:
+        server.shutdown()
+        thread.join(timeout=3)
+
+    assert out["ok"] is True, out
+    assert out["count"] == 3
+    titles = {p.get("title") for p in out["pages"]}
+    assert titles == {"Local", "A", "B"}
 
 
 def test_fetch_local_server():

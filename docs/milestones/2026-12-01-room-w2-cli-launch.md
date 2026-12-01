@@ -172,8 +172,9 @@ UI：Room 页 composer 顶部切 `消息 / 任务`，任务模式下选目标 CL
 | 事件 broker | PG `LISTEN/NOTIFY`：写入事务内 `pg_notify`，worker 独立连接订阅，轮询兜底 |
 | 名片 OCR skill | `ocr_card`：腾讯云 TC3 签名 + curl，凭据走 vault/env |
 | 网页抓取 skill | `web_fetch`：curl 抓取 + 去标签正文，支持中文编码回退 |
+| 批量抓取 | 同站 BFS，`max_pages` ≤20、`max_depth` ≤2、可调请求间隔 |
 
-未做：大规模爬虫调度（当前是单页抓取）。
+未做：分布式/队列化爬虫调度（当前是进程内 BFS）。
 
 ---
 
@@ -184,7 +185,7 @@ UI：Room 页 composer 顶部切 `消息 / 任务`，任务模式下选目标 CL
 ```bash
 export AIGLADE_PG_DSN=postgresql://aiglade@127.0.0.1:5432/aiglade
 pytest tests -q
-# 94 passed（含 10 个 PG 集成）
+# 96 passed（含 10 个 PG 集成）
 pytest tests/integration/test_room_e2e.py -v
 # 10 passed
 python scripts/demo_room.py
@@ -207,6 +208,7 @@ python scripts/demo_room.py
 | broker 唤醒 | 消息→回复 0.214s，skill→结果 0.199s（原轮询 ≥1s） |
 | 名片 OCR | vault 注入真实密钥，Room 内调用 0.93s 返回姓名/公司/电话/邮箱 |
 | 网页抓取 | Room 内抓 example.com 2.49s，返回标题与正文 |
+| 批量抓取 | iana.org 两页 BFS（max_pages=2, depth=1）返回 2 页标题 |
 | 关闭回收 | `room close` 同时停止 CLI + skill 两个进程 |
 | 页面 | `/room` 200（9385B），`/` 200（30968B） |
 

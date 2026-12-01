@@ -32,6 +32,13 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+# Windows 控制台默认 GBK，中文 JSON 可能编码失败
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+    except (AttributeError, ValueError):
+        pass
+
 HOST = "ocr.tencentcloudapi.com"
 SERVICE = "ocr"
 VERSION = "2018-11-19"
