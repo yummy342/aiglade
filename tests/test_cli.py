@@ -89,6 +89,20 @@ def test_disk_tidy_apply_and_restore(tmp_path, capsys):
     assert target.exists()
 
 
+def test_disk_scan_top_and_duplicates(tmp_path, capsys):
+    for size in range(1, 6):
+        (tmp_path / f"f{size}").write_bytes(b"x" * size)
+    (tmp_path / "d1").write_bytes(b"y" * 6)
+    (tmp_path / "d2").write_bytes(b"y" * 6)
+
+    assert main(["disk", "scan", str(tmp_path), "--json", "--top", "2"]) == 0
+    data = json.loads(capsys.readouterr().out)
+    assert len(data["top_files"]) == 2
+    assert data["top_files"][0]["size"] == 6
+    assert len(data["duplicates"]) == 1
+    assert data["duplicates"][0]["count"] == 2
+
+
 def test_disk_purge(tmp_path, capsys):
     target = tmp_path / "a.tmp"
     target.write_text("x", encoding="utf-8")

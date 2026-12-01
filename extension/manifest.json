@@ -12,9 +12,7 @@
   "permissions": ["sidePanel", "storage", "scripting", "tabs", "activeTab"],
   "host_permissions": [
     "http://127.0.0.1:17600/*",
-    "http://localhost:17600/*",
-    "http://127.0.0.1/*",
-    "http://localhost/*"
+    "http://localhost:17600/*"
   ],
   "optional_host_permissions": ["http://*/*", "https://*/*"],
   "background": {"service_worker": "background.js"},

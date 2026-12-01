@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import heapq
 import os
 from collections import defaultdict
 from pathlib import Path
@@ -39,12 +40,16 @@ def scan_tree(root: Path, top: int = 10) -> dict:
     if not root.exists():
         raise FileNotFoundError(str(root))
 
+    top = max(0, int(top))
     total_size = 0
     file_count = 0
     dir_count = 0
     by_ext: dict[str, list[int]] = defaultdict(lambda: [0, 0])
-    files: list[tuple[int, str]] = []
-    size_groups: dict[int, list[str]] = defaultdict(list)
+    # 只保留 top N 大文件，避免把整棵树的路径都放进内存
+    top_heap: list[tuple[int, str]] = []
+    # 每个大小只记首个路径；出现第二次才进入 size_dups
+    size_first: dict[int, str] = {}
+    size_dups: dict[int, list[str]] = {}
 
     stack = [root]
     while stack:
@@ -69,15 +74,27 @@ def scan_tree(root: Path, top: int = 10) -> dict:
                     ext = Path(entry.name).suffix.lower() or "(none)"
                     by_ext[ext][0] += 1
                     by_ext[ext][1] += size
-                    files.append((size, entry.path))
+                    if top:
+                        if len(top_heap) < top:
+                            heapq.heappush(top_heap, (size, entry.path))
+                        elif size > top_heap[0][0]:
+                            heapq.heapreplace(top_heap, (size, entry.path))
                     if size > 0:
-                        size_groups[size].append(entry.path)
+                        first = size_first.get(size)
+                        if first is None:
+                            size_first[size] = entry.path
+                        else:
+                            dups = size_dups.get(size)
+                            if dups is None:
+                                size_dups[size] = [first, entry.path]
+                            else:
+                                dups.append(entry.path)
         except OSError:
             continue
 
     top_files = [
         {"size": size, "path": path}
-        for size, path in sorted(files, reverse=True)[:top]
+        for size, path in sorted(top_heap, reverse=True)
     ]
     ext_rows = [
         {"ext": ext, "count": count, "size": size}
@@ -87,7 +104,7 @@ def scan_tree(root: Path, top: int = 10) -> dict:
     ]
 
     duplicates = []
-    for size, paths in size_groups.items():
+    for size, paths in size_dups.items():
         if len(paths) < 2 or size == 0:
             continue
         buckets: dict[str, list[str]] = defaultdict(list)
