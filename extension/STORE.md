@@ -26,9 +26,8 @@ Aiglade 拟人测试把「用户测试」变成可重复的自动化流程：
 - `sidePanel`：侧边栏界面
 - `storage`：保存配对 token 与录制流程
 - `scripting` / `activeTab` / `tabs`：在用户选中的标签页读取元素、执行操作
-- `host_permissions` `127.0.0.1:17600`：连接本机 daemon
-- `host_permissions` `127.0.0.1/*`、`localhost/*`：本地测试页
-- `optional_host_permissions`：其他站点按需申请，不默认全站放行
+- `host_permissions` `127.0.0.1:17600`：只连接本机 daemon
+- `optional_host_permissions`：所有测试站点（含本地页面）按需申请，不默认全站放行
 
 ## 隐私
 
