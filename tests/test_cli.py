@@ -89,6 +89,25 @@ def test_disk_tidy_apply_and_restore(tmp_path, capsys):
     assert target.exists()
 
 
+def test_disk_purge(tmp_path, capsys):
+    target = tmp_path / "a.tmp"
+    target.write_text("x", encoding="utf-8")
+    assert main(["disk", "tidy", str(tmp_path), "--apply", "--yes"]) == 0
+    capsys.readouterr()
+
+    trash = next((tmp_path / ".aiglade_trash").iterdir())
+    assert main(["disk", "purge", str(trash), "--yes"]) == 0
+    assert not trash.exists()
+
+
+def test_purge_rejects_plain_dir(tmp_path, capsys):
+    plain = tmp_path / "plain"
+    plain.mkdir()
+    (plain / "manifest.json").write_text("{}", encoding="utf-8")
+    assert main(["disk", "purge", str(plain), "--yes"]) == 2
+    assert "quarantine" in capsys.readouterr().err
+
+
 def test_persona_stub(capsys):
     code = main([
         "test", "persona", "--url", "https://example.com",

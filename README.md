@@ -45,6 +45,7 @@ aiglade login           # 保存 alli.website 网关 key
 ```bash
 aiglade disk tidy .              # dry-run
 aiglade disk tidy . --apply      # 确认后移到 .aiglade_trash，可 restore
+aiglade disk purge .aiglade_trash/<ts> --yes   # 永久删除隔离区
 aiglade serve                    # 127.0.0.1:17600，打印一次性配对码
 ```
 

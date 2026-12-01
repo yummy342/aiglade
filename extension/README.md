@@ -42,12 +42,11 @@ aiglade serve              # 127.0.0.1:17600，打印配对码
 ## 商店打包
 
 ```bash
-# Chrome Web Store / Edge Add-ons 上传同一个 zip
-# manifest.json 必须在压缩包根目录
-cd extension
-zip -r ../aiglade-extension.zip . \
-  -x '*.md' 'test_persona_core.js'
+python scripts/pack_extension.py          # 输出 dist/aiglade-extension-0.1.0.zip
 ```
+
+zip 根目录是 `manifest.json`，已排除 README 和测试脚本。
+上架文案与权限说明见 [STORE.md](STORE.md)。
 
 `icons`（16/48/128）和 `minimum_chrome_version` 已就绪。
 

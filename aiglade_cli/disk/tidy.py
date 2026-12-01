@@ -148,6 +148,33 @@ def apply_candidates(
     return {"trash": str(trash), "manifest": str(manifest_path), **manifest}
 
 
+def purge(trash_dir: Path, dry_run: bool = False) -> dict:
+    """永久删除一个隔离目录；只接受 <root>/.aiglade_trash/<ts> 结构。"""
+    trash_dir = Path(trash_dir).resolve()
+    if trash_dir.parent.name != TRASH_DIR:
+        raise ValueError("not an aiglade quarantine directory")
+    manifest = trash_dir / "manifest.json"
+    if not manifest.exists():
+        raise ValueError("manifest.json missing")
+    files = 0
+    total = 0
+    for path in trash_dir.rglob("*"):
+        try:
+            if path.is_file():
+                files += 1
+                total += path.stat().st_size
+        except OSError:
+            continue
+    if not dry_run:
+        shutil.rmtree(trash_dir)
+    return {
+        "purged": str(trash_dir),
+        "files": files,
+        "size": total,
+        "dry_run": dry_run,
+    }
+
+
 def restore(manifest_path: Path) -> dict:
     """按 manifest 把文件移回原位；原位置已有文件则跳过。"""
     manifest = json.loads(Path(manifest_path).read_text(encoding="utf-8"))
