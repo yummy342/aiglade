@@ -5,53 +5,100 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Aiglade — AI 的林中空地</title>
 <style>
+:root{
+  --bg:#0a0e17; --bg2:#0f1522; --surface:#141c2c; --surface2:#1b2640;
+  --border:#26304a; --border2:#33415c;
+  --text:#e6edf7; --text2:#93a1b8; --text3:#5b6b85;
+  --primary:#5b8cff; --primary2:#3f6bf5; --primary-grad:linear-gradient(135deg,#5b8cff,#7b5bff);
+  --accent:#2fd4a7; --danger:#ff6166; --warn:#ffc85c;
+  --r:14px; --rs:9px; --shadow:0 10px 34px rgba(2,8,26,.45);
+}
 *{margin:0;padding:0;box-sizing:border-box}
-body{font:14px/1.5 'Segoe UI','Microsoft YaHei',sans-serif;background:#0d1117;color:#c9d1d9;height:100vh;display:flex;flex-direction:column;overflow:hidden}
-header{background:#161b22;padding:12px 20px;display:flex;align-items:center;gap:12px;border-bottom:1px solid #30363d}
-header h1{font-size:18px;color:#58a6ff}
-header .subtitle{color:#8b949e;font-size:12px}
-header .login-btn{margin-left:auto;padding:6px 14px;background:#238636;color:#fff;border:none;border-radius:6px;cursor:pointer;font-size:13px}
-header .login-btn:hover{opacity:0.9}
-.container{flex:1;display:flex;overflow:hidden}
-.sidebar{width:240px;background:#161b22;border-right:1px solid #30363d;display:flex;flex-direction:column}
-.sidebar-header{padding:12px;border-bottom:1px solid #30363d}
-.sidebar-header h2{font-size:14px;color:#58a6ff;margin-bottom:8px}
-.user-info{padding:12px;background:#21262d;border-radius:6px;margin-bottom:8px}
-.user-info .name{font-weight:500}
-.user-info .credits{font-size:12px;color:#8b949e;margin-top:4px}
-.user-info .credits span{color:#3fb950}
-.agents-list{flex:1;overflow-y:auto;padding:8px}
-.agent-card{padding:10px 12px;margin-bottom:4px;border-radius:6px;cursor:pointer;transition:background .15s}
-.agent-card:hover{background:#21262d}
-.agent-card.active{background:#58a6ff22;border:1px solid #58a6ff44}
-.agent-card .name{font-weight:500;margin-bottom:2px}
-.agent-card .desc{font-size:11px;color:#8b949e}
-.main{flex:1;display:flex;flex-direction:column}
-.main-header{padding:12px 20px;background:#161b22;border-bottom:1px solid #30363d;display:flex;align-items:center;justify-content:space-between}
-.main-header h2{font-size:16px;color:#c9d1d9}
-.main-header .badge{padding:4px 8px;background:#21262d;border-radius:12px;font-size:11px;color:#8b949e}
-.chat-area{flex:1;overflow-y:auto;padding:20px;display:flex;flex-direction:column;gap:12px}
-.msg{padding:10px 14px;border-radius:8px;max-width:80%;word-break:break-word}
-.msg.user{align-self:flex-end;background:#1f6feb;color:#fff}
-.msg.assistant{align-self:flex-start;background:#161b22;border:1px solid #30363d}
-.msg.system{align-self:center;font-size:12px;color:#484f58;font-style:italic}
-.input-area{padding:12px 20px;background:#161b22;border-top:1px solid #30363d;display:flex;gap:8px}
-.input-area input{flex:1;padding:10px 14px;background:#0d1117;border:1px solid #30363d;border-radius:6px;color:#c9d1d9;font-size:14px}
-.input-area input:focus{outline:none;border-color:#58a6ff}
-.input-area button{padding:10px 20px;background:#238636;color:#fff;border:none;border-radius:6px;cursor:pointer;font-size:14px}
-.input-area button:hover{opacity:0.9}
-.footer{padding:8px 20px;background:#161b22;border-top:1px solid #30363d;display:flex;align-items:center;justify-content:space-between;font-size:11px;color:#8b949e}
-.footer .links a{color:#58a6ff;text-decoration:none;margin-left:12px}
+body{
+  font:14px/1.55 'Inter','Segoe UI','PingFang SC','Microsoft YaHei',sans-serif;
+  background:
+    radial-gradient(900px 500px at 85% -10%, rgba(91,140,255,.14), transparent 60%),
+    radial-gradient(700px 420px at -10% 30%, rgba(123,91,255,.10), transparent 60%),
+    var(--bg);
+  color:var(--text); height:100vh; display:flex; flex-direction:column; overflow:hidden;
+}
+header{
+  padding:14px 24px; display:flex; align-items:center; gap:14px;
+  background:rgba(15,21,34,.7); backdrop-filter:blur(14px);
+  border-bottom:1px solid var(--border); position:relative; z-index:5;
+}
+header h1{font-size:19px; letter-spacing:.3px; font-weight:700;
+  background:var(--primary-grad); -webkit-background-clip:text; background-clip:text; -webkit-text-fill-color:transparent}
+header .subtitle{color:var(--text3); font-size:12px; letter-spacing:.2px}
+.login-btn{
+  margin-left:auto; padding:7px 18px; border:none; border-radius:999px; cursor:pointer;
+  background:var(--primary-grad); color:#fff; font-size:13px; font-weight:600;
+  box-shadow:0 4px 16px rgba(91,140,255,.35); transition:transform .15s, opacity .15s;
+}
+.login-btn:hover{opacity:.92; transform:translateY(-1px)}
+.container{flex:1; display:flex; overflow:hidden}
+.sidebar{width:250px; background:rgba(15,21,34,.55); backdrop-filter:blur(10px); border-right:1px solid var(--border); display:flex; flex-direction:column}
+.sidebar-header{padding:14px 16px; border-bottom:1px solid var(--border)}
+.sidebar-header h2{font-size:12px; color:var(--text2); font-weight:600; letter-spacing:1.2px; text-transform:uppercase}
+.user-info{padding:12px; background:var(--surface2); border:1px solid var(--border); border-radius:var(--rs); margin:10px}
+.user-info .name{font-weight:600}
+.user-info .credits{font-size:12px; color:var(--text3); margin-top:3px}
+.user-info .credits span{color:var(--accent); font-weight:600}
+.agents-list{flex:1; overflow-y:auto; padding:10px; display:flex; flex-direction:column; gap:8px}
+.agent-card{
+  position:relative; display:flex; align-items:center; gap:12px;
+  padding:12px; border-radius:var(--r); cursor:pointer;
+  background:var(--surface); border:1px solid var(--border);
+  transition:transform .16s, border-color .16s, background .16s, box-shadow .16s;
+}
+.agent-card:hover{transform:translateY(-2px); border-color:var(--border2); box-shadow:var(--shadow)}
+.agent-card.active{background:linear-gradient(135deg, rgba(91,140,255,.12), rgba(123,91,255,.08)); border-color:rgba(91,140,255,.5); box-shadow:var(--shadow)}
+.agent-ico{width:38px;height:38px;border-radius:11px;display:flex;align-items:center;justify-content:center;font-size:19px;flex-shrink:0;
+  background:linear-gradient(135deg,rgba(91,140,255,.18),rgba(123,91,255,.14)); border:1px solid var(--border2)}
+.agent-card .name{font-weight:600; font-size:14px}
+.agent-card .desc{font-size:11px; color:var(--text3); margin-top:2px}
+.agent-card .status{position:absolute; right:12px; top:50%; transform:translateY(-50%); display:flex; align-items:center; gap:6px; font-size:10px; color:var(--text3)}
+.agent-card .status .dot{width:7px;height:7px;border-radius:50%; background:var(--text3); box-shadow:0 0 0 3px rgba(255,255,255,.06)}
+.agent-card .status .dot.installed{background:var(--accent); box-shadow:0 0 8px rgba(47,212,167,.6)}
+.agent-card .status .dot.missing{background:var(--danger); box-shadow:0 0 8px rgba(255,97,102,.5)}
+.agent-card .status .dot.checking{background:var(--warn); animation:pulse 1.2s infinite}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.35}}
+.main{flex:1; display:flex; flex-direction:column}
+.main-header{padding:14px 24px; background:rgba(15,21,34,.7); backdrop-filter:blur(14px); border-bottom:1px solid var(--border); display:flex; align-items:center; justify-content:space-between}
+.main-header h2{font-size:15px; font-weight:600}
+.main-header .badge{padding:5px 12px; background:var(--surface2); border:1px solid var(--border); border-radius:999px; font-size:11px; color:var(--text2)}
+.chat-area{flex:1; overflow-y:auto; padding:24px; display:flex; flex-direction:column; gap:12px}
+.msg{padding:11px 15px; border-radius:12px; max-width:80%; word-break:break-word; font-size:13.5px}
+.msg.user{align-self:flex-end; background:linear-gradient(135deg,#3f6bf5,#5b8cff); color:#fff; border-bottom-right-radius:4px}
+.msg.assistant{align-self:flex-start; background:var(--surface); border:1px solid var(--border); border-bottom-left-radius:4px}
+.msg.system{align-self:center; font-size:12px; color:var(--text3); font-style:italic}
+.input-area{padding:14px 24px; background:rgba(15,21,34,.7); backdrop-filter:blur(14px); border-top:1px solid var(--border); display:flex; gap:10px}
+.input-area input{flex:1; padding:11px 16px; background:var(--bg2); border:1px solid var(--border); border-radius:999px; color:var(--text); font-size:14px; transition:border-color .15s}
+.input-area input:focus{outline:none; border-color:var(--primary)}
+.input-area button{padding:11px 22px; background:var(--primary-grad); color:#fff; border:none; border-radius:999px; cursor:pointer; font-size:14px; font-weight:600; transition:opacity .15s}
+.input-area button:hover{opacity:.9}
+.footer{padding:9px 24px; background:rgba(15,21,34,.7); border-top:1px solid var(--border); display:flex; align-items:center; justify-content:space-between; font-size:11px; color:var(--text3)}
+.footer .links a{color:var(--primary); text-decoration:none; margin-left:14px}
 .footer .links a:hover{text-decoration:underline}
-.modal{display:none;position:fixed;top:0;left:0;right:0;bottom:0;background:rgba(0,0,0,0.7);z-index:100;align-items:center;justify-content:center}
+.modal{display:none; position:fixed; inset:0; background:rgba(5,9,18,.6); backdrop-filter:blur(6px); z-index:100; align-items:center; justify-content:center}
 .modal.show{display:flex}
-.modal-content{background:#161b22;border-radius:12px;padding:24px;max-width:400px;width:90%}
-.modal-content h3{font-size:18px;color:#58a6ff;margin-bottom:16px}
-.modal-content p{color:#8b949e;margin-bottom:16px;line-height:1.6}
-.modal-content .btn-group{display:flex;gap:8px;margin-top:16px}
-.modal-content button{flex:1;padding:10px;border:none;border-radius:6px;cursor:pointer;font-size:14px}
-.modal-content .btn-primary{background:#238636;color:#fff}
-.modal-content .btn-secondary{background:#21262d;color:#c9d1d9;border:1px solid #30363d}
+.modal-content{background:var(--surface); border:1px solid var(--border2); border-radius:20px; padding:26px; max-width:420px; width:92%; box-shadow:var(--shadow); animation:pop .2s}
+@keyframes pop{from{transform:scale(.96); opacity:0} to{transform:scale(1); opacity:1}}
+.modal-content h3{font-size:18px; margin-bottom:16px; background:var(--primary-grad); -webkit-background-clip:text; background-clip:text; -webkit-text-fill-color:transparent}
+.modal-content p{color:var(--text2); margin-bottom:16px; line-height:1.65}
+.modal-content .btn-group{display:flex; gap:10px; margin-top:18px}
+.modal-content button{flex:1; padding:11px; border:none; border-radius:10px; cursor:pointer; font-size:14px; font-weight:600; transition:opacity .15s}
+.modal-content .btn-primary{background:var(--primary-grad); color:#fff}
+.modal-content .btn-secondary{background:var(--surface2); color:var(--text); border:1px solid var(--border)}
+.modal-content .agent-title{font-size:17px; font-weight:700; margin-bottom:5px}
+.modal-content .agent-status-line{font-size:12px; color:var(--text3); margin-bottom:18px}
+.modal-content .download-block{background:var(--bg2); border:1px solid var(--border); border-radius:12px; padding:14px; margin-bottom:12px}
+.modal-content .download-block h4{font-size:13px; font-weight:700; margin-bottom:9px; color:var(--primary)}
+.modal-content .download-block p{font-size:12.5px; color:var(--text2); margin-bottom:7px; line-height:1.55}
+.modal-content .download-block .cmd{background:#0d1420; padding:9px 12px; border-radius:8px; border:1px solid var(--border); font-family:Consolas,'JetBrains Mono',monospace; font-size:12px; color:#5ee6a8; word-break:break-all; user-select:all; margin-bottom:7px}
+.modal-content .download-block .dl-btn{display:block; width:100%; padding:10px; background:var(--primary-grad); color:#fff; border:none; border-radius:10px; cursor:pointer; font-size:13.5px; font-weight:600; margin-top:8px; text-align:center; text-decoration:none; transition:opacity .15s}
+.modal-content .download-block .dl-btn:hover{opacity:.9}
+.modal-content .helper-warn{background:rgba(255,200,92,.08); border:1px solid rgba(255,200,92,.3); padding:11px; border-radius:10px; font-size:12.5px; color:var(--warn); margin-bottom:14px; line-height:1.7}
 </style>
 </head>
 <body>
@@ -75,20 +122,36 @@ header .login-btn:hover{opacity:0.9}
 
     <div class="agents-list" id="agentsList">
       <div class="agent-card active" data-agent="hermes">
-        <div class="name">Hermes Agent</div>
-        <div class="desc">NousResearch 开源，全能型</div>
+        <div class="agent-ico">🪶</div>
+        <div>
+          <div class="name">Hermes Agent</div>
+          <div class="desc">NousResearch 开源，全能型</div>
+        </div>
+        <div class="status"><span class="dot checking"></span><span class="text">检测中</span></div>
       </div>
       <div class="agent-card" data-agent="codex">
-        <div class="name">Codex CLI</div>
-        <div class="desc">OpenAI 官方，代码专精</div>
+        <div class="agent-ico">⌘</div>
+        <div>
+          <div class="name">Codex CLI</div>
+          <div class="desc">OpenAI 官方，代码专精</div>
+        </div>
+        <div class="status"><span class="dot checking"></span><span class="text">检测中</span></div>
       </div>
       <div class="agent-card" data-agent="claude">
-        <div class="name">Claude Code</div>
-        <div class="desc">Anthropic 官方，长上下文</div>
+        <div class="agent-ico">🧠</div>
+        <div>
+          <div class="name">Claude Code</div>
+          <div class="desc">Anthropic 官方，长上下文</div>
+        </div>
+        <div class="status"><span class="dot checking"></span><span class="text">检测中</span></div>
       </div>
-      <div class="agent-card" data-agent="deepseek">
-        <div class="name">DeepSeek</div>
-        <div class="desc">国产之光，性价比高</div>
+      <div class="agent-card" data-agent="openclaw">
+        <div class="agent-ico">🐙</div>
+        <div>
+          <div class="name">OpenClaw</div>
+          <div class="desc">开源个人 AI 助手，App + Dashboard</div>
+        </div>
+        <div class="status"><span class="dot checking"></span><span class="text">检测中</span></div>
       </div>
     </div>
   </div>
@@ -111,8 +174,9 @@ header .login-btn:hover{opacity:0.9}
 </div>
 
 <div class="footer">
-  <span>Aiglade v0.1.0</span>
+  <span id="appVersion">Aiglade</span>
   <div class="links">
+    <a href="#" id="checkUpdate" onclick="checkUpdate(event)">检查更新</a>
     <a href="https://model.leyijian.com" target="_blank">FreeModel</a>
     <a href="https://aiglade.cn" target="_blank">文档</a>
   </div>
@@ -130,6 +194,18 @@ header .login-btn:hover{opacity:0.9}
   </div>
 </div>
 
+<!-- Agent 操作弹窗 -->
+<div class="modal" id="agentModal">
+  <div class="modal-content">
+    <div class="agent-title" id="agentModalTitle">Agent</div>
+    <div class="agent-status-line" id="agentModalStatus"></div>
+    <div id="agentModalBody"></div>
+    <div class="btn-group">
+      <button class="btn-secondary" onclick="closeAgentModal()">关闭</button>
+    </div>
+  </div>
+</div>
+
 <script>
 const API_BASE = window.location.origin;
 let currentAgent = 'hermes';
@@ -142,17 +218,67 @@ document.addEventListener('DOMContentLoaded', () => {
   if (userKey) {
     checkKey();
   }
+  checkHelper();
+  setVersion();
 });
 
+/* 左下角版本号：桌面版读安装包版本（IPC），网页版兜底静态值 */
+async function setVersion() {
+  try {
+    let v = 'v0.1.5';
+    if (window.aiglade && window.aiglade.version) v = 'v' + (await window.aiglade.version());
+    document.getElementById('appVersion').textContent = 'Aiglade ' + v;
+  } catch (e) {}
+}
+
+/* 检查更新：桌面版走 autoUpdater 真检查（有新版自动下载+弹框），网页版 fallback 对比 latest.yml */
+async function checkUpdate(e) {
+  e && e.preventDefault();
+  // 桌面版：调 IPC，electron-updater 检查 → 有新版自动后台下载，下载完弹「立即重启」
+  if (window.aiglade && window.aiglade.checkUpdate) {
+    try {
+      const r = await window.aiglade.checkUpdate();
+      if (!r.ok) { alert('检查更新失败：' + (r.reason || '未知错误')); return; }
+      if (r.updateAvailable) {
+        alert(`发现新版本 Aiglade v${r.latest}\n当前：v${r.current}\n\n正在后台下载，下载完成后会提示重启。`);
+      } else {
+        alert(`当前已是最新版本 Aiglade v${r.current}`);
+      }
+    } catch (err) {
+      alert('检查更新失败，请稍后再试');
+    }
+    return;
+  }
+  // 网页版：对比 latest.yml
+  let cur = '0.1.5';
+  try { if (window.aiglade && window.aiglade.version) cur = await window.aiglade.version(); } catch (_) {}
+  try {
+    const r = await fetch('https://ai.leyijian.com/downloads/latest.yml');
+    const t = await r.text();
+    const m = t.match(/version:\s*([\d.]+)/);
+    const latest = m ? m[1] : null;
+    if (!latest) { alert('检查更新失败：latest.yml 缺少版本号'); return; }
+    const c = cur.split('.').map(Number);
+    const l = latest.split('.').map(Number);
+    const newer = latest && (l[0] > c[0] || (l[0] === c[0] && l[1] > c[1]) || (l[0] === c[0] && l[1] === c[1] && l[2] > c[2]));
+    const msg = newer
+      ? `发现新版本 Aiglade v${latest}\n当前：v${cur}\n\n点击「去下载」获取新安装包，装完即升级。`
+      : `当前已是最新版本 Aiglade v${cur}`;
+    if (confirm(msg)) { if (newer) window.open('https://ai.leyijian.com/downloads/', '_blank'); }
+  } catch (err) {
+    alert('检查更新失败，请稍后再试');
+  }
+}
+
 function setupEventListeners() {
-  // Agent 选择
+  // Agent 选择：切换聊天对象 + 弹出安装/打开面板
   document.querySelectorAll('.agent-card').forEach(card => {
     card.addEventListener('click', () => {
       document.querySelectorAll('.agent-card').forEach(c => c.classList.remove('active'));
       card.classList.add('active');
       currentAgent = card.dataset.agent;
       document.getElementById('agentBadge').textContent = card.querySelector('.name').textContent;
-      addMessage('system', `已切换到 ${card.querySelector('.name').textContent}`);
+      openAgentModal(currentAgent);
     });
   });
 
@@ -214,15 +340,246 @@ function closeLogin() {
   document.getElementById('loginModal').classList.remove('show');
 }
 
-function checkKey() {
+async function checkKey() {
   if (userKey) {
     document.getElementById('userInfo').style.display = 'block';
     document.getElementById('userName').textContent = 'FreeModel 用户';
     document.getElementById('userCredits').textContent = '∞';
     document.getElementById('loginBtn').textContent = '已登录';
     document.getElementById('loginBtn').onclick = null;
+    /* 拉真实账号：/agent/profile 按 api_key 返回脱敏手机号 + 积分，覆盖占位文案 */
+    try {
+      const r = await fetch('https://model.leyijian.com/api/gateway/agent/profile', {
+        headers: { 'Authorization': 'Bearer ' + userKey }
+      });
+      const d = await r.json().catch(()=>null);
+      if (d && d.code === 200 && d.data) {
+        document.getElementById('userName').textContent = d.data.phone || 'FreeModel 用户';
+        if (d.data.points != null) document.getElementById('userCredits').textContent = d.data.points;
+      }
+    } catch (e) {}
     addMessage('system', '已登录，可以开始对话了');
   }
+}
+
+/* ========== 本机客户端检测 + 打开 / 下载 ========== */
+const HELPER_URL = 'http://127.0.0.1:17600';
+const HELPER_DL = 'https://ai.leyijian.com/downloads/';
+
+const AGENT_META = {
+  claude: {
+    name: 'Claude Code',    cli: { key: 'claude_cli', label: 'CLI', cmd: 'claude_cli', cliCmd: 'npm install -g @anthropic-ai/claude-code --registry=https://registry.npmmirror.com', note: '进阶：命令行安装（开发者向）。一般用户装上面的桌面 App 即可' },
+    app: { key: 'claude_app', label: '桌面 App', cmd: 'claude_app', download: 'https://ai.leyijian.com/downloads/Claude-win-x64.msix', downloadName: 'Claude Code 桌面版 · Windows x64（约 253MB，本站直连）', note: '下载后双击安装，装完从开始菜单或 claude:// 打开' }
+  },
+  codex: {
+    name: 'Codex CLI',    cli: { key: 'codex_cli', label: 'CLI', cmd: 'codex_cli', cliCmd: 'npm install -g @openai/codex --registry=https://registry.npmmirror.com', note: '进阶：命令行安装（开发者向）。一般用户走微软商店装桌面版' },
+    app: { key: 'codex_app', label: '桌面 App', cmd: 'codex_app', download: 'https://ai.leyijian.com/downloads/Codex-Windows-x64.msix', downloadName: 'Codex 桌面版 · Windows x64（约 667MB，本站直连）', note: '下载后双击安装（MSIX sideload），装完从开始菜单打开，需 ChatGPT 账号登录' }
+  },
+  hermes: {
+    name: 'Hermes Agent',    cli: { key: 'hermes_cli', label: 'CLI', cmd: 'hermes_cli', cliCmd: 'pip install hermes-agent -i https://mirrors.aliyun.com/pypi/simple/', note: '进阶：命令行安装，需 Python 3.11+。Windows 用户直接装上面的桌面版安装包（自动带依赖）' },
+    app: { key: 'hermes_app', label: '桌面 App', cmd: 'hermes_app', download: 'https://ai.leyijian.com/downloads/Hermes-Setup.exe', downloadName: 'Hermes 桌面版安装包 · Windows（约 7.2MB，本站镜像）', note: '双击安装，装完自动带 Python/Node 依赖，含 CLI + 桌面版' }
+  },
+  openclaw: {
+    name: 'OpenClaw',    cli: { key: 'openclaw_cli', label: 'CLI', cmd: 'openclaw_cli', cliCmd: 'npm install -g openclaw@latest --registry=https://registry.npmmirror.com', note: '装完执行 <code>openclaw onboard --install-daemon</code>（需 Node 22+）' },
+    app: { key: 'openclaw_app', label: 'Dashboard（Web 控制台）', cmd: 'openclaw_app', note: 'OpenClaw 无 Windows 桌面版。装好 CLI 后其 dashboard（127.0.0.1:18789）即控制台，点「打开」从浏览器进' }
+  }
+};
+
+let agentStatus = {};
+
+/* 双通道检测：桌面 App 走 IPC（window.aiglade），浏览器网页走 HTTP helper */
+function isApp() { return !!(window.aiglade && window.aiglade.check); }
+
+async function checkHelper() {
+  try {
+    if (isApp()) {
+      agentStatus = (await window.aiglade.check()) || {};
+    } else {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), 1500);
+      const resp = await fetch(`${HELPER_URL}/api/check`, { signal: controller.signal });
+      clearTimeout(timer);
+      if (!resp.ok) throw new Error('bad status');
+      const data = await resp.json();
+      agentStatus = data.agents || {};
+    }
+  } catch (e) {
+    agentStatus = {};
+  }
+  updateStatusBadges();
+}
+
+function agentInstalled(a) {
+  const meta = AGENT_META[a];
+  if (!meta) return undefined;
+  const cli = agentStatus[meta.cli.key];
+  const app = agentStatus[meta.app.key];
+  if (cli === true || app === true) return true;
+  if (cli === undefined && app === undefined) return undefined;
+  return false;
+}
+
+function updateStatusBadges() {
+  document.querySelectorAll('.agent-card').forEach(card => {
+    const a = card.dataset.agent;
+    const dot = card.querySelector('.status .dot');
+    const txt = card.querySelector('.status .text');
+    const st = agentInstalled(a);
+    if (st === true) { dot.className = 'dot installed'; txt.textContent = '已装'; }
+    else if (st === false) { dot.className = 'dot missing'; txt.textContent = '未装'; }
+    else { dot.className = 'dot checking'; txt.textContent = '未检测'; }
+  });
+}
+
+function helperWarn() {
+  return `<div class="helper-warn">检测不到本机环境。装 <b>Aiglade 桌面版</b>，Agent 检测/启动/下载全都有：
+    <br>① 点下面按钮下载安装包（约 95MB）
+    <br>② 双击安装，装完打开 Aiglade
+    <br>③ Agent 卡片直接可用，以后版本自动更新
+    <br><span style="font-size:12px;color:#8b949e">只装一次，检测/启动/更新全在 App 内，不用再装任何小工具</span>
+    <a class="dl-btn" href="${HELPER_DL}" target="_blank" style="margin-top:8px">⬇ 下载 Aiglade 桌面版</a></div>`;
+}
+
+function stateText(st) {
+  if (st === true) return '<span style="color:#3fb950">已装</span>';
+  if (st === false) return '<span style="color:#f85149">未装</span>';
+  return '<span style="color:#d29922">未检测</span>';
+}
+
+function openAgentModal(a) {
+  const meta = AGENT_META[a];
+  if (!meta) return;
+  const modal = document.getElementById('agentModal');
+  document.getElementById('agentModalTitle').textContent = meta.name;
+  const statusEl = document.getElementById('agentModalStatus');
+  const body = document.getElementById('agentModalBody');
+  let bodyHtml = '';
+
+  const cliSt = agentStatus[meta.cli.key];
+  const appSt = agentStatus[meta.app.key];
+  const lineHtml = `CLI ${stateText(cliSt)} · 桌面 App ${stateText(appSt)}`;
+  statusEl.style.color = '#8b949e';
+  if (cliSt === undefined && appSt === undefined) bodyHtml += helperWarn();
+  bodyHtml += partBlock(meta.cli, cliSt);
+  bodyHtml += partBlock(meta.app, appSt);
+  if (a === 'hermes' && (cliSt === true || appSt === true)) {
+    bodyHtml += `<div class="download-block"><h4>⚡ 接入 FreeModel</h4>
+      <p style="font-size:12px;color:#8b949e;line-height:1.6">把 Hermes 对话模型切到 FreeModel 网关（model.leyijian.com/v1），选一个模型，重启 Hermes 后生效。</p>
+      <select id="fmModelSel" style="width:100%;padding:8px;margin:8px 0;border-radius:6px;border:1px solid #30363d;background:#0d1117;color:#c9d1d9">
+        <option value="deepseek-v4-flash" selected>DeepSeek V4 Flash（推荐）</option>
+        <option value="gpt-4o-mini">GPT-4o Mini</option>
+        <option value="deepseek-v4-pro">DeepSeek V4 Pro</option>
+        <option value="qwen3.7-max">Qwen 3.7 Max（千问）</option>
+        <option value="glm-5">GLM-5（智谱）</option>
+        <option value="kimi-k2.7-code">Kimi K2.7（月之暗面）</option>
+      </select>
+      <button class="btn-primary" style="width:100%" onclick="connectFreeModel()">⚡ 一键接入 FreeModel</button></div>`;
+  }
+
+  statusEl.textContent = lineHtml;
+  body.innerHTML = bodyHtml;
+  modal.classList.add('show');
+}
+
+function partBlock(part, st) {
+  let block = `<div class="download-block"><h4>${part.label}</h4>`;
+  if (st === true) {
+    block += `<button class="btn-primary" style="width:100%" onclick="launchAgent('${part.cmd}')">🚀 打开 ${part.label}</button>`;
+  } else {
+    block += `<button class="btn-primary" style="width:100%" onclick="installAgent('${part.cmd}', this)">⚡ 一键安装</button>`;
+    if (part.download) {
+      block += `<p style="font-size:12px;color:#8b949e;margin-top:8px">或手动下载：<a href="${part.download}" download>${part.downloadName}</a>（下载后双击安装）</p>`;
+    }
+    if (part.cliCmd) block += `<p>终端执行：</p><div class="cmd">${part.cliCmd}</div>`;
+    if (part.note) block += `<p style="font-size:12px;color:#8b949e;line-height:1.6;margin-top:8px">${part.note}</p>`;
+  }
+  return block + '</div>';
+}
+
+/* ⚡ 一键接入 FreeModel：直接用登录态 key（不需要用户粘）。
+   双通道：桌面 App 走 IPC（window.aiglade.connectFreeModel），网页走 helper HTTP。 */
+async function connectFreeModel() {
+  if (!userKey) {
+    alert('请先登录 FreeModel（右上角「登录 / 注册」）');
+    showLogin();
+    return;
+  }
+  const sel = document.getElementById('fmModelSel');
+  const model = sel ? sel.value : '';
+  try {
+    let r;
+    if (isApp() && window.aiglade.connectFreeModel) {
+      r = await window.aiglade.connectFreeModel(userKey, model);
+    } else {
+      // POST JSON，避免 key 进 URL 日志；helper 需接受 {key, model}
+      const resp = await fetch(`${HELPER_URL}/api/connect-free-model`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ key: userKey, model })
+      });
+      if (!resp.ok) throw new Error('bad status');
+      r = await resp.json();
+    }
+    if (r && r.ok) {
+      alert('✓ ' + r.detail + '\n\n· 没额度时：可在 FreeModel 控制台领取免费额度或充值\n· 重启 Hermes 后对话即走 FreeModel');
+    } else {
+      alert('接入失败：' + ((r && r.reason) || '未知错误'));
+    }
+  } catch (e) {
+    alert('接入失败：本机助手未运行');
+  }
+}
+
+async function launchAgent(key) {
+  try {
+    let data;
+    if (isApp()) {
+      data = await window.aiglade.open(key);
+    } else {
+      const resp = await fetch(`${HELPER_URL}/api/open?agent=${key}`);
+      data = await resp.json();
+    }
+    if (data.ok) addMessage('system', `已打开 ${key}`);
+    else addMessage('system', `打开失败：${data.reason || '未知错误'}`);
+  } catch (e) {
+    addMessage('system', '本机助手未运行，无法打开客户端');
+  }
+  closeAgentModal();
+}
+
+/* ⚡ 一键安装：未装时下载镜像包 / npm 装，装完重刷状态 */
+async function installAgent(key, btn) {
+  if (btn) { btn.disabled = true; btn.textContent = '⏳ 安装中（下载+静默装）...'; }
+  try {
+    let r;
+    if (isApp() && window.aiglade.install) {
+      r = await window.aiglade.install(key);
+    } else {
+      const resp = await fetch(`${HELPER_URL}/api/install?agent=${key}`);
+      if (!resp.ok) throw new Error('bad status');
+      r = await resp.json();
+    }
+    if (r && r.ok) {
+      addMessage('system', `✅ ${key} 安装完成`);
+      closeAgentModal();
+      await checkHelper();
+      const metaKey = Object.keys(AGENT_META).find(k =>
+        (AGENT_META[k].cli && AGENT_META[k].cli.key === key) ||
+        (AGENT_META[k].app && AGENT_META[k].app.key === key));
+      if (metaKey) openAgentModal(metaKey);
+    } else {
+      addMessage('system', `安装失败：${(r && r.reason) || '未知错误'}`);
+      if (btn) btn.textContent = '⚡ 一键安装';
+    }
+  } catch (e) {
+    addMessage('system', '本机助手未运行，无法执行安装');
+    if (btn) btn.textContent = '⚡ 一键安装';
+  }
+  if (btn) btn.disabled = false;
+}
+
+function closeAgentModal() {
+  document.getElementById('agentModal').classList.remove('show');
 }
 
 function addMessage(role, content) {
