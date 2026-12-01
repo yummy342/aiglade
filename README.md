@@ -93,6 +93,10 @@ python cli.py
 - **M3**：工具 agent 注册 + MCP 调用链路打通
 - **M4**：编排场景：graph 多 agent 协作 demo
 
+## License
+
+MIT。见 [LICENSE](LICENSE)。
+
 ## 相关链接
 
 - FreeModel 网关: https://alli.website/v1

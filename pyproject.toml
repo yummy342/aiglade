@@ -9,6 +9,11 @@ description = "Aiglade CLI — 项目新建、磁盘整理、拟人测试、多 
 readme = "README.md"
 requires-python = ">=3.11"
 authors = [{name = "Aiglade"}]
+license = {text = "MIT"}
+classifiers = [
+  "License :: OSI Approved :: MIT License",
+  "Programming Language :: Python :: 3",
+]
 dependencies = [
   "keyring>=24",
 ]
@@ -30,6 +35,7 @@ aiglade = "aiglade_cli.cli:main"
 
 [tool.setuptools]
 py-modules = ["aiglade"]
+license-files = ["LICENSE"]
 
 [tool.setuptools.packages.find]
 include = ["aiglade_cli*", "src*"]
