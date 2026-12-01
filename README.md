@@ -30,6 +30,18 @@ Aiglade
 5. **统一模型**：freemodel 网关，一个 key 通 34+ 平台
 6. **开放接入**：adapter 协议，新 agent 写 adapter 即进生态
 
+## 安装（独立 CLI）
+
+```bash
+pipx install .          # 或 pip install -e .
+aiglade project new demo --stack python
+aiglade disk scan .
+aiglade login           # 保存 alli.website 网关 key
+```
+
+命令：`project new`、`disk scan`、`test persona`（M3）、`room`。
+`disk tidy` 与 `serve`（扩展 daemon）在 M2。
+
 ## Room（多 agent 协作室）
 
 所有消息落 PostgreSQL，支持多 CLI / Skill 进程、任务 DAG、浏览器时间线。
