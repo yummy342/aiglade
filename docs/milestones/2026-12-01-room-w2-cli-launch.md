@@ -176,6 +176,7 @@ UI：Room 页 composer 顶部切 `消息 / 任务`，任务模式下选目标 CL
 | Room API 鉴权 | `/room` 注入 token，`/api/rooms*` 要求 `X-Room-Token`，叠加回环 Origin |
 | 搜索/归档 | `/messages?q=` 内容搜索；`/api/rooms?status=all` 含已关闭 |
 | 重启上下文 | `room_roles.last_seen_seq` 持久化游标；启动加载最近 20 条作为上下文 |
+| Server API 测试 | 子进程起真实服务，覆盖 token 403/200、搜索、任务创建 |
 
 未做：分布式/队列化爬虫调度（当前是进程内 BFS）。
 
@@ -188,9 +189,9 @@ UI：Room 页 composer 顶部切 `消息 / 任务`，任务模式下选目标 CL
 ```bash
 export AIGLADE_PG_DSN=postgresql://aiglade@127.0.0.1:5432/aiglade
 pytest tests -q
-# 99 passed（含 13 个 PG 集成）
+# 100 passed（含 14 个 PG 集成）
 pytest tests/integration/test_room_e2e.py -v
-# 10 passed
+# 14 passed
 python scripts/demo_room.py
 # Demo OK，5 条 message 入库
 ```
@@ -246,7 +247,7 @@ PGBIN=C:/Users/yummy/.aiglade/pgenv/Library/bin
 
 # 2) 跑测试（pytest.ini 已设 asyncio_mode=auto）
 export AIGLADE_PG_DSN=postgresql://aiglade@127.0.0.1:5432/aiglade
-pytest tests -q                       # 94 passed
+pytest tests -q                       # 100 passed
 
 # 3) 进程级 demo
 python scripts/demo_room.py
