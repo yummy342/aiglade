@@ -1,4 +1,4 @@
-# Room W2 — CLI 进程拉起 + Agent 注册
+# Room W2 — CLI/Skill 调度 + 事件 broker + 本机测试记录（2026-12-01 ~ 12-02）
 
 **日期**：2026-12-01
 **范围**：W1 遗留的两项 —— `room open` 真正拉起进程、agents 自动注册到 PG。
@@ -186,7 +186,7 @@ export AIGLADE_PG_DSN=postgresql://aiglade@127.0.0.1:5432/aiglade
 pytest tests -q
 # 94 passed（含 10 个 PG 集成）
 pytest tests/integration/test_room_e2e.py -v
-# 9 passed
+# 10 passed
 python scripts/demo_room.py
 # Demo OK，5 条 message 入库
 ```
@@ -222,3 +222,43 @@ python scripts/demo_room.py
 demo/集成测试补 `register_agent`（room_roles FK）、测试隔离用户 config。
 
 测试后已停 PG、删临时 `~/.aiglade/config.toml`；`~/.aiglade/pgenv` 与 `pgdata` 保留。
+
+---
+
+## 九、本机复现
+
+环境：无 Docker；conda-forge PostgreSQL 16.16 在 `~/.aiglade/pgenv`，
+数据目录 `~/.aiglade/pgdata`，库 `aiglade`，trust 认证。
+
+```bash
+# 1) 起库
+PGBIN=C:/Users/yummy/.aiglade/pgenv/Library/bin
+"$PGBIN/pg_ctl.exe" -D C:/Users/yummy/.aiglade/pgdata \
+  -o "-p 5432 -h 127.0.0.1" -l C:/Users/yummy/.aiglade/pgdata/server.log -w start
+
+# 2) 跑测试（pytest.ini 已设 asyncio_mode=auto）
+export AIGLADE_PG_DSN=postgresql://aiglade@127.0.0.1:5432/aiglade
+pytest tests -q                       # 94 passed
+
+# 3) 进程级 demo
+python scripts/demo_room.py
+
+# 4) 浏览器
+python -m src.client.server --port 8765
+# http://127.0.0.1:8765/room
+
+# 5) OCR skill（密钥从 vault 注入，DSN 写在 ~/.aiglade/config.toml）
+node C:/project/srv-vault/srv-vault-bundle/vault-cli.js run \
+  "腾讯云OCR-SecretId,腾讯云OCR-SecretKey" \
+  "python aiglade.py room open --name=card --cli=hermes1 --skill=ocr_card"
+
+# 6) 收尾
+"$PGBIN/pg_ctl.exe" -D C:/Users/yummy/.aiglade/pgdata stop -m fast
+rm -f ~/.aiglade/config.toml
+```
+
+已知限制：
+
+- 本机 `model.leyijian.com` DNS 解析失败，`AgentRuntime` 的真实模型调用无法实测；
+  Room 的 CLI/Skill 链路用 `sub-cli` 后端验证。
+- 单页抓取 `web_fetch` 已可用；批量爬虫调度未做。

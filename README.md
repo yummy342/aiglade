@@ -30,6 +30,19 @@ Aiglade
 5. **统一模型**：freemodel 网关，一个 key 通 34+ 平台
 6. **开放接入**：adapter 协议，新 agent 写 adapter 即进生态
 
+## Room（多 agent 协作室）
+
+所有消息落 PostgreSQL，支持多 CLI / Skill 进程、任务 DAG、浏览器时间线。
+
+```bash
+python aiglade.py room open --name=demo --cli=hermes1 --skill=ocr_card
+python aiglade.py room list
+python aiglade.py start        # 打开 http://localhost:8765/room
+```
+
+使用说明与后端配置见 [docs/room/README.md](docs/room/README.md)，
+实现与测试记录见 [W2 里程碑](docs/milestones/2026-12-01-room-w2-cli-launch.md)。
+
 ## 快速开始
 
 ```bash
