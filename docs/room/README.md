@@ -59,6 +59,12 @@ python aiglade.py start        # 默认 8765
 
 `input`：`stdin`（默认）/ `argv`（消息作为最后一个参数）/ `json`（追加 `{"input": 消息}`）。
 
+## 事件 broker
+
+写消息/任务时在同一事务内 `pg_notify('room_events', payload)`；runner 与
+skill worker 用独立连接 `LISTEN room_events`，事件到达立即消费。
+`--interval` 的轮询只作通知丢失时的兜底。不引入 Redis/NATS。
+
 ## 任务状态
 
 `pending/assigned → running → completed | failed`。
@@ -69,4 +75,4 @@ python aiglade.py start        # 默认 8765
 
 - 人发消息默认广播，所有 CLI 都会回；定向用任务。
 - token 用量取自 provider usage；sub-cli 后端记 0。
-- 尚未接 Pub/Sub、多租户、真实爬虫/OCR skill。
+- 尚未做多租户、真实爬虫/OCR skill。

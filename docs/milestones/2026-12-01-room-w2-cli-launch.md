@@ -14,6 +14,7 @@ src/agent/room/skill_worker.py 新增：消费 CLI_TO_SKILL，执行 skill 回 S
 src/agent/room/skill_tool.py 新增：call_skill 工具（CLI→Skill 往返）
 src/agent/room/cli_tool.py   新增：message_cli 工具（CLI→CLI）
 src/agent/room/backends.py   新增：Runtime / SubCli 两种执行器 + 工厂
+src/agent/room/broker.py     新增：PG LISTEN/NOTIFY 事件 broker
 src/agent/room/db.py         agents CRUD + Task 领取/收尾
 src/agent/room/cli.py        room open 拉起进程；room close 先停进程
 src/agent/room/message_bus.py 修复预算熔断回滚（close 随异常一起回滚）
@@ -165,8 +166,9 @@ UI：Room 页 composer 顶部切 `消息 / 任务`，任务模式下选目标 CL
 | token 计量 | `AgentRuntime` 累计 provider usage，runner/skill worker 写入消息 |
 | 隐私 redact | `instruct` 按 `[room.message] redact_keys` 递归替换 |
 | 文档/测试 | `docs/room/README.md`、`tests/conftest.py`、runtime usage 单测 |
+| 事件 broker | PG `LISTEN/NOTIFY`：写入事务内 `pg_notify`，worker 独立连接订阅，轮询兜底 |
 
-未做：Pub/Sub（单机 PG 直写已够）、真实爬虫/OCR skill（本机无网络与依赖）。
+未做：真实爬虫/OCR skill（本机无网络与依赖）。
 
 ---
 
@@ -177,7 +179,7 @@ UI：Room 页 composer 顶部切 `消息 / 任务`，任务模式下选目标 CL
 ```bash
 export AIGLADE_PG_DSN=postgresql://aiglade@127.0.0.1:5432/aiglade
 pytest tests -q
-# 81 passed（含 9 个 PG 集成）
+# 83 passed（含 10 个 PG 集成）
 pytest tests/integration/test_room_e2e.py -v
 # 9 passed
 python scripts/demo_room.py
@@ -197,6 +199,7 @@ python scripts/demo_room.py
 | 跨源防护 | `Origin: http://evil.example` POST → 403；回环 Origin → 200 且回显 ACAO；无 Origin → 200 |
 | 积压 120 条 | 一次性插入 120 条 `user→cli`，回复 120/120 条且 `burst-0` 到 `burst-119` 全部存在 |
 | Skill 进程 | `--skill=echo` 拉起 worker，CLI_TO_SKILL 请求收到 `{"output": "echo: hi"}` |
+| broker 唤醒 | 消息→回复 0.214s，skill→结果 0.199s（原轮询 ≥1s） |
 | 关闭回收 | `room close` 同时停止 CLI + skill 两个进程 |
 | 页面 | `/room` 200（9385B），`/` 200（30968B） |
 

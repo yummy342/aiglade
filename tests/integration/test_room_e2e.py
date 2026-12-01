@@ -269,6 +269,45 @@ async def test_reset_running_tasks(pool):
 
 
 @pytest.mark.asyncio
+async def test_broker_notifies_message_and_task(pool):
+    import asyncio
+    import time
+
+    from src.agent.room.broker import RoomNotifier
+
+    room = await db.create_room(pool, name="broker", goal="test")
+    notifier = RoomNotifier(pool, room.id)
+    await notifier.start()
+    try:
+        human = await _make_role(pool, room.id, "human", "yummy")
+        cli = await _make_role(pool, room.id, "cli", "worker",
+                               agent_id="hermes", instance_id="worker")
+
+        async def later_message():
+            await asyncio.sleep(0.2)
+            await emit(pool, room.id, human, MessageKind.USER_TO_CLI, "ping")
+
+        task = asyncio.create_task(later_message())
+        started = time.monotonic()
+        await notifier.wait(3.0)
+        assert time.monotonic() - started < 2.0
+        await task
+
+        async def later_task():
+            await asyncio.sleep(0.2)
+            await db.create_task(pool, room.id, "t", assigned_role_id=cli.id)
+
+        task = asyncio.create_task(later_task())
+        started = time.monotonic()
+        await notifier.wait(3.0)
+        assert time.monotonic() - started < 2.0
+        await task
+    finally:
+        await notifier.stop()
+        await db.close_room(pool, room.id)
+
+
+@pytest.mark.asyncio
 async def test_budget_close_room(pool):
     from src.agent.room.message_bus import TokenBudgetExceeded
     room = await db.create_room(pool, name="budget-test", goal="test",

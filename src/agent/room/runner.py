@@ -34,6 +34,7 @@ import asyncpg  # noqa: E402
 
 from src.agent.room import db  # noqa: E402
 from src.agent.room.backends import make_backend  # noqa: E402
+from src.agent.room.broker import RoomNotifier  # noqa: E402
 from src.agent.room.message_bus import (  # noqa: E402
     RoomNotFound, TokenBudgetExceeded, emit, list_messages,
 )
@@ -141,6 +142,7 @@ async def _run_task(
 
 async def run(room_id: UUID, role_id: UUID, name: str, agent_id: str, interval: float) -> int:
     pool = await db.init_pool()
+    notifier: RoomNotifier | None = None
     try:
         role = await _load_role(pool, role_id)
         if role is None:
@@ -204,6 +206,9 @@ async def run(room_id: UUID, role_id: UUID, name: str, agent_id: str, interval: 
                 signal.signal(sig, _request_stop)
             except (ValueError, OSError):
                 pass  # 非主线程 / Windows 不支持时忽略
+
+        notifier = RoomNotifier(pool, room_id)
+        await notifier.start()
 
         cursor = 0  # 从 0 起，靠 joined_at 过滤角色加入前的历史
         while not stop:
@@ -269,11 +274,14 @@ async def run(room_id: UUID, role_id: UUID, name: str, agent_id: str, interval: 
                     pool, room_id, role, name, backend, human_ids, task,
                 )
 
-            await asyncio.sleep(interval)
+            # 事件到达立即唤醒；interval 仅作通知丢失时的兜底轮询
+            await notifier.wait(interval)
 
         print(f"[{name}] runner stopped", flush=True)
         return 0
     finally:
+        if notifier is not None:
+            await notifier.stop()
         await db.close_pool(pool)
 
 

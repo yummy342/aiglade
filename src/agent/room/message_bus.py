@@ -21,6 +21,7 @@ from uuid import UUID, uuid4
 
 import asyncpg
 
+from . import broker
 from .models import MessageKind, RoomMessage, RoomRole
 
 logger = logging.getLogger("aiglade.room.message_bus")
@@ -170,6 +171,7 @@ async def emit(
                     json.dumps(instruct), parent_message_id,
                     json.dumps(artifacts), token_used,
                 )
+                await broker.publish(conn, room_id, row["seq"], "message")
         except _BudgetBreach as breach:
             # 熔断落库必须独立提交：关闭 Room + SYSTEM 消息
             async with conn.transaction():
@@ -178,16 +180,18 @@ async def emit(
                     "WHERE id = $1 AND status != 'closed'",
                     room_id,
                 )
-                await conn.execute(
+                closed_seq = await conn.fetchval(
                     """
                     INSERT INTO room_messages
                       (room_id, from_role_id, kind, content)
                     VALUES ($1, $2, 'system', $3)
+                    RETURNING seq
                     """,
                     room_id, from_role.id,
                     f"Token budget exceeded ({breach.projected}/{breach.budget}); "
                     "Room closed",
                 )
+                await broker.publish(conn, room_id, closed_seq, "message")
             raise TokenBudgetExceeded(
                 f"Room {room_id} budget exceeded "
                 f"({breach.projected}/{breach.budget})"

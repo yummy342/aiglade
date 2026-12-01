@@ -99,6 +99,15 @@ def _make_human_role() -> RoomRole:
 # ─── 权限校验 ────────────────────────────────────────────────────
 
 
+def test_broker_payload_shape():
+    import json
+
+    from src.agent.room.broker import build_payload
+
+    data = json.loads(build_payload("room-1", 42, "task"))
+    assert data == {"room_id": "room-1", "seq": 42, "kind": "task"}
+
+
 def test_redact_instruct_recursive():
     from src.agent.room.message_bus import redact_instruct
 

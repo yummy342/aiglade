@@ -25,6 +25,7 @@ import asyncpg  # noqa: E402
 
 from src.agent.room import db  # noqa: E402
 from src.agent.room.backends import make_backend  # noqa: E402
+from src.agent.room.broker import RoomNotifier  # noqa: E402
 from src.agent.room.message_bus import (  # noqa: E402
     RoomNotFound, TokenBudgetExceeded, emit, list_messages,
 )
@@ -69,6 +70,7 @@ async def process_request(
 
 async def run(room_id: UUID, role_id: UUID, name: str, agent_id: str, interval: float) -> int:
     pool = await db.init_pool()
+    notifier: RoomNotifier | None = None
     try:
         role = await db.get_role(pool, role_id)
         if role is None:
@@ -99,6 +101,9 @@ async def run(room_id: UUID, role_id: UUID, name: str, agent_id: str, interval: 
                 signal.signal(sig, _request_stop)
             except (ValueError, OSError):
                 pass
+
+        notifier = RoomNotifier(pool, room_id)
+        await notifier.start()
 
         cursor = 0
         while not stop:
@@ -133,11 +138,13 @@ async def run(room_id: UUID, role_id: UUID, name: str, agent_id: str, interval: 
                     print(f"[{name}] request {msg.seq} failed: {exc}",
                           file=sys.stderr)
 
-            await asyncio.sleep(interval)
+            await notifier.wait(interval)
 
         print(f"[{name}] skill worker stopped", flush=True)
         return 0
     finally:
+        if notifier is not None:
+            await notifier.stop()
         await db.close_pool(pool)
 
 

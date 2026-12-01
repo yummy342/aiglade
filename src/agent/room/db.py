@@ -16,6 +16,7 @@ from uuid import UUID
 
 import asyncpg
 
+from . import broker
 from .models import (
     Agent, AgentType, RoleType, Room, RoomRole, Task, TaskStatus,
 )
@@ -216,6 +217,7 @@ async def create_task(
             room_id, title, description, assigned_role_id, depends_on or [],
             status.value,
         )
+        await broker.publish(conn, room_id, 0, "task")
         return _row_to_task(row)
 
 
@@ -301,6 +303,11 @@ async def complete_task(
             "result_message_id=$2, token_used=$3 WHERE id=$1",
             task_id, result_message_id, token_used,
         )
+        room_id = await conn.fetchval(
+            "SELECT room_id FROM tasks WHERE id=$1", task_id,
+        )
+        if room_id is not None:
+            await broker.publish(conn, room_id, 0, "task")
 
 
 async def fail_task(pool: asyncpg.Pool, task_id: UUID) -> None:
@@ -326,6 +333,11 @@ async def fail_task(pool: asyncpg.Pool, task_id: UUID) -> None:
                 """,
                 task_id,
             )
+            room_id = await conn.fetchval(
+                "SELECT room_id FROM tasks WHERE id=$1", task_id,
+            )
+            if room_id is not None:
+                await broker.publish(conn, room_id, 0, "task")
 
 
 async def reset_running_tasks(
