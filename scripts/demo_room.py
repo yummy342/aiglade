@@ -18,35 +18,12 @@ from __future__ import annotations
 
 import asyncio
 import sys
-from datetime import datetime, timezone
 
 sys.path.insert(0, ".")
 
-from src.agent.room import db
+from src.agent.room import db, launcher
 from src.agent.room.message_bus import emit, list_messages
-from src.agent.room.models import MessageKind, RoleType, RoomRole
-
-
-async def _add_role(pool, room_id, role_type, display_name,
-                    agent_id=None, instance_id=None):
-    async with pool.acquire() as conn:
-        row = await conn.fetchrow(
-            """
-            INSERT INTO room_roles
-              (room_id, agent_id, role_type, display_name, instance_id)
-            VALUES ($1, $2, $3, $4, $5)
-            RETURNING id, role_type
-            """,
-            room_id, agent_id, role_type, display_name, instance_id,
-        )
-    return RoomRole(
-        id=row["id"], room_id=room_id,
-        agent_id=agent_id,
-        role_type=RoleType(row["role_type"]),
-        display_name=display_name,
-        instance_id=instance_id,
-        joined_at=datetime.now(timezone.utc),
-    )
+from src.agent.room.models import MessageKind
 
 
 async def main() -> int:
@@ -60,13 +37,23 @@ async def main() -> int:
         )
         print(f"✓ Room created: {room.id}  name={room.name}")
 
-        human = await _add_role(pool, room.id, "human", "yummy")
-        cli1 = await _add_role(pool, room.id, "cli", "hermes1",
-                               agent_id="hermes", instance_id="hermes1")
-        cli2 = await _add_role(pool, room.id, "cli", "hermes2",
-                               agent_id="hermes", instance_id="hermes2")
-        skill = await _add_role(pool, room.id, "skill", "echo",
-                                agent_id="echo")
+        for agent_id, agent_type in (("hermes", "cli"), ("echo", "skill")):
+            await db.register_agent(
+                pool, launcher.resolve_agent_definition(agent_id, agent_type),
+            )
+
+        human = await db.add_role(pool, room.id, "human", "yummy")
+        cli1 = await db.add_role(
+            pool, room.id, "cli", "hermes1",
+            agent_id="hermes", instance_id="hermes1",
+        )
+        cli2 = await db.add_role(
+            pool, room.id, "cli", "hermes2",
+            agent_id="hermes", instance_id="hermes2",
+        )
+        skill = await db.add_role(
+            pool, room.id, "skill", "echo", agent_id="echo",
+        )
         print(f"✓ Roles: human={human.display_name}  "
               f"cli={cli1.display_name},{cli2.display_name}  "
               f"skill={skill.display_name}")

@@ -11,14 +11,13 @@
 from __future__ import annotations
 
 import os
-from datetime import datetime, timezone
 
 import asyncpg
 import pytest
 
 from src.agent.room import db
 from src.agent.room.message_bus import emit, list_messages
-from src.agent.room.models import MessageKind, RoleType, RoomRole
+from src.agent.room.models import MessageKind
 
 
 PG_DSN = os.environ.get(
@@ -38,21 +37,15 @@ async def pool():
 
 
 async def _make_role(pool, room_id, role_type, display_name, **kw):
-    async with pool.acquire() as conn:
-        row = await conn.fetchrow(
-            """
-            INSERT INTO room_roles
-              (room_id, agent_id, role_type, display_name, instance_id)
-            VALUES ($1, $2, $3, $4, $5)
-            RETURNING id
-            """,
-            room_id, kw.get("agent_id"), role_type, display_name,
-            kw.get("instance_id"),
+    agent_id = kw.get("agent_id")
+    if agent_id:
+        from src.agent.room import launcher
+        await db.register_agent(
+            pool, launcher.resolve_agent_definition(agent_id, role_type),
         )
-    return RoomRole(
-        id=row["id"], room_id=room_id,
-        role_type=RoleType(role_type), display_name=display_name,
-        joined_at=datetime.now(timezone.utc), **kw,
+    return await db.add_role(
+        pool, room_id, role_type, display_name,
+        agent_id=agent_id, instance_id=kw.get("instance_id"),
     )
 
 
@@ -80,12 +73,14 @@ async def test_e2e_5_messages(pool):
                         "echo 已执行", to_role_ids=[human.id],
                         parent_message_id=m4.id, token_used=42)
 
-        assert [m.seq for m in (m1, m2, m3, m4, m5)] == [1, 2, 3, 4, 5]
+        # seq 是全局 BIGSERIAL，同一 Room 内必须连续递增（不假设从 1 开始）
+        base = m1.seq
+        assert [m.seq for m in (m1, m2, m3, m4, m5)] == list(range(base, base + 5))
 
         msgs = await list_messages(pool, room.id, limit=10)
         assert len(msgs) == 5
-        assert msgs[0].seq == 5
-        assert msgs[-1].seq == 1
+        assert msgs[0].seq == base + 4
+        assert msgs[-1].seq == base
         assert m5.token_used == 42
     finally:
         await db.close_room(pool, room.id)
@@ -100,6 +95,175 @@ async def test_skill_broadcast_blocked(pool):
                                  agent_id="echo")
         with pytest.raises(InvalidVisibility):
             await emit(pool, room.id, skill, MessageKind.SKILL_RESULT, "x")
+    finally:
+        await db.close_room(pool, room.id)
+
+
+@pytest.mark.asyncio
+async def test_list_messages_ascending(pool):
+    room = await db.create_room(pool, name="asc", goal="test")
+    try:
+        human = await _make_role(pool, room.id, "human", "yummy")
+        seqs = []
+        for i in range(3):
+            m = await emit(pool, room.id, human, MessageKind.USER_TO_CLI,
+                           f"m{i}")
+            seqs.append(m.seq)
+        msgs = await list_messages(
+            pool, room.id, since_seq=0, limit=10, ascending=True,
+        )
+        assert [m.seq for m in msgs] == seqs
+    finally:
+        await db.close_room(pool, room.id)
+
+
+@pytest.mark.asyncio
+async def test_claim_dependency_gating(pool):
+    room = await db.create_room(pool, name="dag", goal="test")
+    try:
+        cli = await _make_role(pool, room.id, "cli", "worker",
+                               agent_id="hermes", instance_id="worker")
+        a = await db.create_task(pool, room.id, "A", assigned_role_id=cli.id)
+        b = await db.create_task(pool, room.id, "B", assigned_role_id=cli.id,
+                                 depends_on=[a.id])
+
+        t1 = await db.claim_next_task(pool, room.id, cli.id)
+        assert t1 is not None and t1.id == a.id
+        # B 依赖未完成的 A，不能被领取
+        assert await db.claim_next_task(pool, room.id, cli.id) is None
+
+        await db.complete_task(pool, a.id)
+        t2 = await db.claim_next_task(pool, room.id, cli.id)
+        assert t2 is not None and t2.id == b.id
+
+        await db.fail_task(pool, b.id)
+        assert (await db.get_task(pool, b.id)).status.value == "failed"
+    finally:
+        await db.close_room(pool, room.id)
+
+
+@pytest.mark.asyncio
+async def test_skill_worker_roundtrip(pool):
+    import sys
+
+    from src.agent.room import launcher
+    from src.agent.room.backends import SubCliBackend
+    from src.agent.room.skill_worker import process_request
+
+    room = await db.create_room(pool, name="skill", goal="test")
+    try:
+        cli = await _make_role(pool, room.id, "cli", "worker",
+                               agent_id="hermes", instance_id="worker")
+        skill = await _make_role(pool, room.id, "skill", "echo",
+                                 agent_id="echo")
+        backend = SubCliBackend("echo", {
+            "cmd": sys.executable,
+            "args": [str(launcher.ECHO_SKILL_PATH)],
+            "input": "json",
+        })
+        req = await emit(pool, room.id, cli, MessageKind.CLI_TO_SKILL,
+                         "hi", to_role_ids=[skill.id],
+                         instruct={"input": "hi"})
+        await process_request(pool, room.id, skill, backend, req)
+
+        msgs = await list_messages(pool, room.id, since_seq=0, limit=50,
+                                   ascending=True)
+        results = [m for m in msgs if m.kind == MessageKind.SKILL_RESULT]
+        assert len(results) == 1
+        assert "echo: hi" in results[0].content
+        assert results[0].parent_message_id == req.id
+        assert results[0].to_role_ids == [cli.id]
+    finally:
+        await db.close_room(pool, room.id)
+
+
+@pytest.mark.asyncio
+async def test_call_skill_tool_roundtrip(pool):
+    import asyncio
+    import sys
+
+    from src.agent.room import launcher
+    from src.agent.room.backends import SubCliBackend
+    from src.agent.room.skill_tool import CallSkillTool
+    from src.agent.room.skill_worker import process_request
+    from src.tools.base import ToolContext
+
+    room = await db.create_room(pool, name="tool", goal="test")
+    stop = asyncio.Event()
+    try:
+        cli = await _make_role(pool, room.id, "cli", "worker",
+                               agent_id="hermes", instance_id="worker")
+        skill = await _make_role(pool, room.id, "skill", "echo",
+                                 agent_id="echo")
+        backend = SubCliBackend("echo", {
+            "cmd": sys.executable,
+            "args": [str(launcher.ECHO_SKILL_PATH)],
+            "input": "json",
+        })
+
+        async def worker_loop():
+            cursor = 0
+            while not stop.is_set():
+                msgs = await list_messages(pool, room.id, since_seq=cursor,
+                                           limit=50, ascending=True)
+                for m in msgs:
+                    cursor = max(cursor, m.seq)
+                    if m.created_at < skill.joined_at:
+                        continue
+                    if (m.kind == MessageKind.CLI_TO_SKILL
+                            and skill.id in m.to_role_ids):
+                        await process_request(
+                            pool, room.id, skill, backend, m,
+                        )
+                await asyncio.sleep(0.2)
+
+        task = asyncio.create_task(worker_loop())
+        await asyncio.sleep(0.3)
+        tool = CallSkillTool(room.id, cli, {"echo": skill.id}, timeout=10)
+        out = await asyncio.to_thread(
+            tool.execute, ToolContext(workspace=".", session_id="t"),
+            "echo", "ping",
+        )
+        stop.set()
+        await task
+        assert "echo: ping" in out
+    finally:
+        stop.set()
+        await db.close_room(pool, room.id)
+
+
+@pytest.mark.asyncio
+async def test_fail_task_cascades(pool):
+    room = await db.create_room(pool, name="fail-cascade", goal="test")
+    try:
+        cli = await _make_role(pool, room.id, "cli", "worker",
+                               agent_id="hermes", instance_id="worker")
+        a = await db.create_task(pool, room.id, "A", assigned_role_id=cli.id)
+        b = await db.create_task(pool, room.id, "B", assigned_role_id=cli.id,
+                                 depends_on=[a.id])
+        assert (await db.claim_next_task(pool, room.id, cli.id)).id == a.id
+        await db.fail_task(pool, a.id)
+        assert (await db.get_task(pool, a.id)).status.value == "failed"
+        assert (await db.get_task(pool, b.id)).status.value == "cancelled"
+    finally:
+        await db.close_room(pool, room.id)
+
+
+@pytest.mark.asyncio
+async def test_reset_running_tasks(pool):
+    room = await db.create_room(pool, name="requeue", goal="test")
+    try:
+        cli = await _make_role(pool, room.id, "cli", "worker",
+                               agent_id="hermes", instance_id="worker")
+        task = await db.create_task(pool, room.id, "T",
+                                    assigned_role_id=cli.id)
+        claimed = await db.claim_next_task(pool, room.id, cli.id)
+        assert claimed.id == task.id
+        assert claimed.status.value == "running"
+
+        assert await db.reset_running_tasks(pool, room.id, cli.id) == 1
+        again = await db.claim_next_task(pool, room.id, cli.id)
+        assert again is not None and again.id == task.id
     finally:
         await db.close_room(pool, room.id)
 

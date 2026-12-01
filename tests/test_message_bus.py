@@ -99,6 +99,22 @@ def _make_human_role() -> RoomRole:
 # ─── 权限校验 ────────────────────────────────────────────────────
 
 
+def test_redact_instruct_recursive():
+    from src.agent.room.message_bus import redact_instruct
+
+    obj = {
+        "api_key": "x",
+        "nested": {"token": "y", "ok": 1},
+        "arr": [{"password": "z"}],
+    }
+    out = redact_instruct(obj, ["api_key", "token", "password"])
+    assert out == {
+        "api_key": "***",
+        "nested": {"token": "***", "ok": 1},
+        "arr": [{"password": "***"}],
+    }
+
+
 class TestEmitVisibility:
     @pytest.mark.asyncio
     async def test_skill_broadcast_rejected(self):

@@ -272,8 +272,9 @@ async def emit(pool, room_id, from_role, kind, content, ...):
                 room_id
             )
             if used + token_used >= room["budget_tokens"]:
-                await conn.execute("UPDATE rooms SET status='closed' WHERE id=$1", room_id)
-                raise TokenBudgetExceeded(f"Room {room_id} budget exceeded")
+                # 不能在事务内 close 后直接 raise：raise 会回滚 close。
+                # 这里只抛出内部信号，回滚后另起事务提交关闭动作。
+                raise _BudgetBreach(projected, budget)
 
             # 3. 插入（seq 由 PG BIGSERIAL 自动生成）
             row = await conn.fetchrow(
@@ -287,6 +288,9 @@ async def emit(pool, room_id, from_role, kind, content, ...):
             )
             return RoomMessage(id=row["id"], seq=row["seq"], created_at=row["created_at"], ...)
 ```
+
+> 熔断落库：`_BudgetBreach` 触发主事务回滚后，另起事务执行
+> `UPDATE rooms SET status='closed'` + 插入 SYSTEM 消息，再抛 `TokenBudgetExceeded`。
 
 ---
 

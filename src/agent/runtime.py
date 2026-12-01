@@ -19,6 +19,24 @@ from ..hooks import HookDispatcher
 
 
 MAX_TOOL_ROUNDS = 5  # 每轮最多工具调用次数
+
+
+def _usage_tokens(usage: dict | None) -> int:
+    """从 provider usage 中取一次调用的 token 总数。"""
+    if not usage:
+        return 0
+    total = usage.get("total_tokens")
+    if total is not None:
+        try:
+            return int(total)
+        except (TypeError, ValueError):
+            return 0
+    try:
+        return int(usage.get("prompt_tokens", 0) or 0) + int(
+            usage.get("completion_tokens", 0) or 0
+        )
+    except (TypeError, ValueError):
+        return 0
 PRIVACY_META_FMT = "{tool} 输出未发送至外部 AI — 本地模式: {lines} 行 {chars} 字符{exit_hint}"
 
 
@@ -58,6 +76,7 @@ class AgentRuntime:
         self._system_prompt = ""
         self._turn_count = 0
         self._active_tool_filter: set[str] | None = None  # P0-1: agent 工具白名单
+        self.last_total_tokens = 0  # 最近一次 process() 的累计 token 用量
         self._doom_detector = DoomLoopDetector(max_repeat=3)
         # 构建权限管理器
         self._permission_manager = PermissionManager(
@@ -92,6 +111,7 @@ class AgentRuntime:
         """处理用户输入，返回 AI 响应（单轮，支持工具调用循环）"""
         self._turn_count += 1
         t0 = time.time()
+        self.last_total_tokens = 0
         self.session.add_message(Message.user(user_input))
 
         messages = list(self.session.messages)
@@ -104,6 +124,7 @@ class AgentRuntime:
 
         for round_num in range(MAX_TOOL_ROUNDS):
             response = chat(messages, self.settings, tools=tools)
+            self.last_total_tokens += _usage_tokens(response.usage)
             content = response.content
 
             # 空 content 检查
