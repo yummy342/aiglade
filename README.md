@@ -64,6 +64,6 @@ python cli.py
 
 ## 相关链接
 
-- FreeModel: https://freemodel.online
+- FreeModel 网关: https://alli.website/v1
 - mcshared: 原 `model.leyijian.com/mcp` 域名已失效，待更新
 - 文档: https://aiglade.cn

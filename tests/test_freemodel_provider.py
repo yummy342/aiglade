@@ -44,7 +44,8 @@ def test_chat_raises_on_error(monkeypatch):
 
 
 def test_chat_missing_key(monkeypatch):
-    for name in ("MC_UNIFIED_KEY", "FREEMODEL_KEY", "FM_GATEWAY"):
+    for name in ("MC_UNIFIED_KEY", "FREEMODEL_KEY", "FM_GATEWAY",
+                 "OPENAI_API_KEY"):
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setattr(settings, "freemodel_key", "")
     with pytest.raises(RuntimeError, match="API key missing"):

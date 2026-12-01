@@ -30,7 +30,7 @@ CONFIG_FILE = CONFIG_DIR / "config.json"
 # FreeModel 默认配置
 DEFAULT_CONFIG = {
     "freemodel_api_key": "",
-    "freemodel_base_url": "https://freemodel.online/v1",
+    "freemodel_base_url": "https://alli.website/v1",
     "default_agent": "hermes",
     "port": 8765,
 }

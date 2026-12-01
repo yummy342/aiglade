@@ -92,7 +92,7 @@ class Settings:
     mcp: MCPConfig = field(default_factory=MCPConfig)
 
     # FreeModel API
-    freemodel_api: str = "https://freemodel.online/v1"
+    freemodel_api: str = "https://alli.website/v1"
     freemodel_key: str = ""
 
     @classmethod

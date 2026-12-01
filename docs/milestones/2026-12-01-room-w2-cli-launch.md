@@ -177,7 +177,7 @@ UI：Room 页 composer 顶部切 `消息 / 任务`，任务模式下选目标 CL
 | 搜索/归档 | `/messages?q=` 内容搜索；`/api/rooms?status=all` 含已关闭 |
 | 重启上下文 | `room_roles.last_seen_seq` 持久化游标；启动加载最近 20 条作为上下文 |
 | Server API 测试 | 子进程起真实服务，覆盖 token 403/200、搜索、任务创建 |
-| 网关迁移 | `model.leyijian.com` 已 NXDOMAIN；provider 改 OpenAI 兼容 `freemodel.online/v1` |
+| 网关迁移 | `model.leyijian.com` 已 NXDOMAIN；provider 改 OpenAI 兼容 `alli.website/v1` |
 | helper 契约 | 当前桌面版走 Electron IPC，17600 HTTP helper 已移除 |
 
 未做：分布式/队列化爬虫调度（当前是进程内 BFS）。
@@ -218,6 +218,7 @@ python scripts/demo_room.py
 | API token | 无 token 403；有效 token 200；token + 非回环 Origin 403 |
 | 搜索/归档 | `q=alpha unique` 命中 1 条；`status=all` 125 个 Room，active 2 个 |
 | 重启游标 | 处理完消息后杀 runner，同 role 重启：msg1 回复仍 1 条，新消息正常回复 |
+| 真模型链路 | `fm-v1-pro` → `call_skill(web_fetch)` → 返回 “Example Domain” |
 | 关闭回收 | `room close` 同时停止 CLI + skill 两个进程 |
 | 页面 | `/room` 200（9385B），`/` 200（30968B） |
 
@@ -270,8 +271,10 @@ rm -f ~/.aiglade/config.toml
 
 已知限制：
 
-- `model.leyijian.com` 已 NXDOMAIN；provider 已迁到 `https://freemodel.online/v1`
-  （OpenAI 兼容）。真实模型调用仍缺有效 key：vault 的 `fm_gateway` 被该站判无效。
+- `model.leyijian.com` 已 NXDOMAIN；provider 已迁到 `https://alli.website/v1`
+  （OpenAI 兼容）。有效 key 用 vault 的 `FreeModel-账号key`（注入为 `OPENAI_API_KEY`）。
+- 工具调用依赖模型输出 ```json {"tool": ...}``` 块；`fm-v1-pro` 有时只叙述计划，
+  需要提示词明确要求输出 JSON 块。
 - 当前桌面 App 的 HTTP helper（17600）已移除，只用 Electron IPC；
   网页版 `/api/connect-free-model` 是历史 fallback。
 - Room 的 CLI/Skill 链路用 `sub-cli` 后端验证。

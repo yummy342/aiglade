@@ -177,7 +177,7 @@ header .subtitle{color:var(--text3); font-size:12px; letter-spacing:.2px}
   <span id="appVersion">Aiglade</span>
   <div class="links">
     <a href="#" id="checkUpdate" onclick="checkUpdate(event)">检查更新</a>
-    <a href="https://freemodel.online" target="_blank">FreeModel</a>
+    <a href="https://alli.website" target="_blank">FreeModel</a>
     <a href="https://aiglade.cn" target="_blank">文档</a>
   </div>
 </div>
@@ -333,7 +333,7 @@ async function exchangeCode(code) {
 function showLogin() {
   // 跳转到 FreeModel 授权页面
   const callbackUrl = encodeURIComponent(window.location.origin + '/');
-  window.location.href = `https://aiglade.cn/login.html?callback=${callbackUrl}`;
+  window.location.href = `https://alli.website/console/?callback=${callbackUrl}`;
 }
 
 function closeLogin() {
@@ -464,7 +464,7 @@ function openAgentModal(a) {
   bodyHtml += partBlock(meta.app, appSt);
   if (a === 'hermes' && (cliSt === true || appSt === true)) {
     bodyHtml += `<div class="download-block"><h4>⚡ 接入 FreeModel</h4>
-      <p style="font-size:12px;color:#8b949e;line-height:1.6">把 Hermes 对话模型切到 FreeModel 网关（freemodel.online/v1），选一个模型，重启 Hermes 后生效。</p>
+      <p style="font-size:12px;color:#8b949e;line-height:1.6">把 Hermes 对话模型切到 FreeModel 网关（alli.website/v1），选一个模型，重启 Hermes 后生效。</p>
       <select id="fmModelSel" style="width:100%;padding:8px;margin:8px 0;border-radius:6px;border:1px solid #30363d;background:#0d1117;color:#c9d1d9">
         <option value="deepseek-v4-flash" selected>DeepSeek V4 Flash（推荐）</option>
         <option value="gpt-4o-mini">GPT-4o Mini</option>

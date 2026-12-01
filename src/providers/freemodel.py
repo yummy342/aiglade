@@ -21,7 +21,7 @@ from . import http
 
 # API Key 优先级: MC_UNIFIED_KEY / FREEMODEL_KEY / FM_GATEWAY(vault) > settings
 # 不在代码里保留默认密钥；本地用 vault 注入或 export。
-_DEFAULT_API = "https://freemodel.online/v1"
+_DEFAULT_API = "https://alli.website/v1"
 
 
 @dataclass
@@ -39,6 +39,7 @@ def _get_api_config(settings: Settings) -> tuple[str, str]:
         os.environ.get("MC_UNIFIED_KEY")
         or os.environ.get("FREEMODEL_KEY")
         or os.environ.get("FM_GATEWAY")
+        or os.environ.get("OPENAI_API_KEY")
         or settings.freemodel_key
         or ""
     )

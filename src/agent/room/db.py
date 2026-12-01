@@ -30,8 +30,10 @@ def resolve_dsn() -> str:
     if env_dsn:
         return env_dsn
 
-    config_path = Path.home() / ".aiglade" / "config.toml"
-    if config_path.exists():
+    project_config = Path(__file__).resolve().parents[3] / "config.toml"
+    for config_path in (Path.home() / ".aiglade" / "config.toml", project_config):
+        if not config_path.exists():
+            continue
         try:
             import tomllib  # Python 3.11+
         except ImportError:

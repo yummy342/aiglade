@@ -222,7 +222,7 @@ class ClientHandler(BaseHTTPRequestHandler):
                     config = json.load(f)
                 self._send_json(config)
             else:
-                self._send_json({"freemodel_api_key": "", "freemodel_base_url": "https://freemodel.online/v1"})
+                self._send_json({"freemodel_api_key": "", "freemodel_base_url": "https://alli.website/v1"})
         else:
             self.send_error(404)
 
