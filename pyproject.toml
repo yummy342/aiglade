@@ -1,0 +1,53 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "aiglade-cli"
+version = "0.1.0"
+description = "Aiglade CLI — 项目新建、磁盘整理、拟人测试、多 agent Room"
+readme = "README.md"
+requires-python = ">=3.11"
+authors = [{name = "Aiglade"}]
+license = {text = "MIT"}
+classifiers = [
+  "License :: OSI Approved :: MIT License",
+  "Programming Language :: Python :: 3",
+]
+dependencies = [
+  "keyring>=24",
+]
+
+[project.urls]
+Homepage = "https://aiglade.cn"
+
+[project.optional-dependencies]
+room = [
+  "asyncpg>=0.29",
+  "pydantic>=2",
+]
+persona = [
+  "playwright>=1.40",
+]
+
+[project.scripts]
+aiglade = "aiglade_cli.cli:main"
+
+[tool.setuptools]
+py-modules = ["aiglade"]
+license-files = ["LICENSE"]
+
+[tool.setuptools.packages.find]
+include = ["aiglade_cli*", "src*"]
+exclude = [
+  "src.client_backup_*",
+  "src.client_backup_20260725",
+  "src.client_backup_20260725.*",
+]
+
+[tool.setuptools.package-data]
+src = [
+  "agent/room/schema.sql",
+  "auth/authorize.js",
+  "client/*.html",
+]

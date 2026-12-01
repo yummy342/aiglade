@@ -23,7 +23,7 @@ else:
 class ModelConfig:
     """AI 模型配置"""
     platform: str = ""
-    model: str = ""
+    model: str = "fm-v1-pro"
     temperature: float = 0.7
     max_tokens: int = 4096
 
@@ -69,11 +69,7 @@ class MCPConfig:
 @dataclass
 class WorkspaceConfig:
     """工作区配置"""
-    allowed_paths: list[str] = field(default_factory=lambda: [
-        "E:/wiki",
-        "E:/claude carb",
-        "E:/rag",
-    ])
+    allowed_paths: list[str] = field(default_factory=list)
     # 隐私模式 — 工具输出(bash/read_file/search等)发送到外部 AI 的策略:
     #   "local"    = 本地模式: 所有工具输出不外发，AI 只收到元数据(行数/字节)
     #   "redacted" = 脱敏模式: 密钥/密码 pattern 替换为 [REDACTED] 后外发 (默认)
@@ -92,7 +88,7 @@ class Settings:
     mcp: MCPConfig = field(default_factory=MCPConfig)
 
     # FreeModel API
-    freemodel_api: str = "https://model.leyijian.com/api/gateway"
+    freemodel_api: str = "https://alli.website/v1"
     freemodel_key: str = ""
 
     @classmethod

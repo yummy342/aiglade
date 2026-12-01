@@ -108,6 +108,7 @@ class RoomRole(BaseModel):
     instance_id: str | None = None
     joined_at: datetime
     left_at: datetime | None = None
+    last_seen_seq: int = 0
 
     @model_validator(mode="after")
     def _skill_visibility_default(self):

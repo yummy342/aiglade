@@ -8,9 +8,11 @@ import json
 import sys
 import os
 import asyncio
+import secrets
+import threading
 from pathlib import Path
 from http.server import HTTPServer, BaseHTTPRequestHandler
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 # 确保 rd-cli 在 path 中
 sys.path.insert(0, str(Path(__file__).parent.parent.parent))
@@ -24,6 +26,35 @@ from src.memory.store import MemoryStore
 from src.client.workflows import WORKFLOWS
 from src.providers.freemodel import chat as fm_chat
 from src.agent.message import Message, Role
+
+
+_LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
+
+# Room API 的本地 token：只在 /room 页面里注入，接口要求 X-Room-Token。
+_ROOM_TOKEN = secrets.token_urlsafe(24)
+
+
+def _is_local_origin(origin: str) -> bool:
+    """浏览器跨源请求只能来自本机回环页面。空 Origin（curl 等）放行。"""
+    if not origin:
+        return True
+    try:
+        host = urlparse(origin).hostname
+    except ValueError:
+        return False
+    return host in _LOOPBACK_HOSTS
+
+
+def _is_local_host(header: str) -> bool:
+    """Host 必须是回环，防止 DNS rebinding。"""
+    if not header:
+        return True
+    host = header.strip()
+    if host.startswith("["):
+        host = host[1:host.find("]")] if "]" in host else host
+    else:
+        host = host.split(":", 1)[0]
+    return host in _LOOPBACK_HOSTS
 
 
 # ── 全局状态 ──────────────────────────────────────
@@ -55,7 +86,11 @@ class ClientHandler(BaseHTTPRequestHandler):
         body = json.dumps(data, ensure_ascii=False).encode("utf-8")
         self.send_response(code)
         self.send_header("Content-Type", "application/json; charset=utf-8")
-        self.send_header("Access-Control-Allow-Origin", "*")
+        # 只对回环页面放行 CORS；公网页面不得读取本机 API
+        origin = self.headers.get("Origin")
+        if origin and _is_local_origin(origin):
+            self.send_header("Access-Control-Allow-Origin", origin)
+            self.send_header("Vary", "Origin")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
@@ -66,14 +101,33 @@ class ClientHandler(BaseHTTPRequestHandler):
             self.send_error(404)
             return
         body = html_path.read_bytes()
+        if path == "room.html":
+            meta = (
+                f'<head><meta name="room-token" content="{_ROOM_TOKEN}">'
+            ).encode("utf-8")
+            body = body.replace(b"<head>", meta, 1)
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
+        if path == "room.html":
+            self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
 
+    def _check_room_token(self, path: str) -> bool:
+        if not path.startswith("/api/rooms"):
+            return True
+        if self.headers.get("X-Room-Token", "") == _ROOM_TOKEN:
+            return True
+        self._send_json({"error": "invalid room token"}, 403)
+        return False
+
     def do_GET(self):
+        if not _is_local_host(self.headers.get("Host", "")):
+            return self._send_json({"error": "host not allowed"}, 403)
         path = urlparse(self.path).path
+        if not self._check_room_token(path):
+            return
         if path == "/" or path == "/index.html":
             self._send_html("aiglade.html")
         elif path == "/legacy":
@@ -81,22 +135,27 @@ class ClientHandler(BaseHTTPRequestHandler):
         elif path == "/room" or path == "/room.html":
             self._send_html("room.html")
         elif path == "/api/rooms":
-            asyncio.run(self._handle_list_rooms())
+            status = parse_qs(urlparse(self.path).query).get("status", ["active"])[0]
+            _run_room(self._handle_list_rooms(status))
         elif path.startswith("/api/rooms/") and path.endswith("/messages"):
             parts = path.split("/")
             room_id = parts[3]
-            qs = urlparse(self.path).query
+            qs = parse_qs(urlparse(self.path).query)
             since_seq = None
-            if "since_seq=" in qs:
+            if qs.get("since_seq"):
                 try:
-                    since_seq = int(qs.split("since_seq=")[1].split("&")[0])
+                    since_seq = int(qs["since_seq"][0])
                 except ValueError:
                     pass
-            asyncio.run(self._handle_list_messages(room_id, since_seq))
+            query = (qs.get("q") or [""])[0].strip() or None
+            _run_room(self._handle_list_messages(room_id, since_seq, query))
+        elif path.startswith("/api/rooms/") and path.endswith("/tasks"):
+            parts = path.split("/")
+            _run_room(self._handle_list_tasks(parts[3]))
         elif path.startswith("/api/rooms/"):
             parts = path.split("/")
             room_id = parts[3]
-            asyncio.run(self._handle_get_room(room_id))
+            _run_room(self._handle_get_room(room_id))
         elif path == "/api/status":
             self._send_json({
                 "model": settings.model.model or "auto",
@@ -177,12 +236,21 @@ class ClientHandler(BaseHTTPRequestHandler):
                     config = json.load(f)
                 self._send_json(config)
             else:
-                self._send_json({"freemodel_api_key": "", "freemodel_base_url": "https://model.leyijian.com/v1"})
+                self._send_json({"freemodel_api_key": "", "freemodel_base_url": "https://alli.website/v1"})
         else:
             self.send_error(404)
 
     def do_POST(self):
+        if not _is_local_host(self.headers.get("Host", "")):
+            return self._send_json({"error": "host not allowed"}, 403)
         path = urlparse(self.path).path
+        origin = self.headers.get("Origin")
+        if origin and not _is_local_origin(origin):
+            return self._send_json(
+                {"error": "cross-origin request rejected"}, 403,
+            )
+        if not self._check_room_token(path):
+            return
         length = int(self.headers.get("Content-Length", 0))
         body = self.rfile.read(length) if length else b"{}"
         try:
@@ -190,10 +258,14 @@ class ClientHandler(BaseHTTPRequestHandler):
         except json.JSONDecodeError:
             return self._send_json({"error": "invalid JSON"}, 400)
 
-        if path.startswith("/api/rooms/") and path.endswith("/emit"):
+        if path.startswith("/api/rooms/") and path.endswith("/tasks"):
+            parts = path.split("/")
+            _run_room(self._handle_create_task(parts[3], data))
+
+        elif path.startswith("/api/rooms/") and path.endswith("/emit"):
             parts = path.split("/")
             room_id = parts[3]
-            asyncio.run(self._handle_emit(room_id, data))
+            _run_room(self._handle_emit(room_id, data))
 
         elif path == "/api/chat":
             msg = data.get("message", "").strip()
@@ -334,10 +406,17 @@ class ClientHandler(BaseHTTPRequestHandler):
             self._send_json({"error": "not found"}, 404)
 
     def do_OPTIONS(self):
+        if not _is_local_host(self.headers.get("Host", "")):
+            return self._send_json({"error": "host not allowed"}, 403)
+        origin = self.headers.get("Origin")
         self.send_response(200)
-        self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+        if origin and _is_local_origin(origin):
+            self.send_header("Access-Control-Allow-Origin", origin)
+            self.send_header("Vary", "Origin")
+            self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+            self.send_header(
+                "Access-Control-Allow-Headers", "Content-Type, X-Room-Token",
+            )
         self.end_headers()
 
 
@@ -346,8 +425,32 @@ class ClientHandler(BaseHTTPRequestHandler):
 _room_pool = None
 
 
+# ── Room 异步循环 ─────────────────────────────────
+# asyncpg 连接池绑定创建它的 event loop。HTTP handler 是同步线程，
+# 若每次 asyncio.run() 新建 loop，池会在旧 loop 上被复用而报
+# "another operation is in progress"。这里用一个常驻 loop 承载所有 Room DB 操作。
+_room_loop = None
+_room_loop_thread = None
+
+
+def _get_room_loop():
+    global _room_loop, _room_loop_thread
+    if _room_loop is None:
+        loop = asyncio.new_event_loop()
+        thread = threading.Thread(
+            target=loop.run_forever, name="room-event-loop", daemon=True,
+        )
+        thread.start()
+        _room_loop, _room_loop_thread = loop, thread
+    return _room_loop
+
+
+def _run_room(coro, timeout: float = 60.0):
+    return asyncio.run_coroutine_threadsafe(coro, _get_room_loop()).result(timeout)
+
+
 async def _get_room_pool():
-    """懒初始化 asyncpg 连接池（WSGI 同步线程内调用 asyncio.run 包装）。"""
+    """懒初始化 asyncpg 池；由 _run_room 在常驻 room event loop 上调用。"""
     global _room_pool
     if _room_pool is None:
         from src.agent.room import db as room_db
@@ -381,10 +484,15 @@ def _msg_to_dict(m):
     }
 
 
-async def _handle_list_rooms(self):
+async def _handle_list_rooms(self, status="active"):
     from src.agent.room import db as room_db
     pool = await _get_room_pool()
-    rooms = await room_db.list_rooms(pool, status="active", limit=50)
+    if status == "all":
+        rooms = await room_db.list_rooms(pool, status=None, limit=200)
+    elif status in ("active", "paused", "closed"):
+        rooms = await room_db.list_rooms(pool, status=status, limit=200)
+    else:
+        rooms = await room_db.list_rooms(pool, status="active", limit=200)
     self._send_json({
         "rooms": [
             {"id": str(r.id), "name": r.name, "goal": r.goal,
@@ -425,15 +533,20 @@ async def _handle_get_room(self, room_id):
     })
 
 
-async def _handle_list_messages(self, room_id, since_seq):
+async def _handle_list_messages(self, room_id, since_seq, query=None):
     from uuid import UUID as _UUID
-    from src.agent.room.message_bus import list_messages as _list
+    from src.agent.room.message_bus import (
+        list_messages as _list, search_messages as _search,
+    )
     pool = await _get_room_pool()
     try:
         rid = _UUID(str(room_id))
     except ValueError:
         return self._send_json({"error": "invalid room id"}, 400)
-    msgs = await _list(pool, rid, since_seq=since_seq, limit=200)
+    if query:
+        msgs = await _search(pool, rid, query, limit=200)
+    else:
+        msgs = await _list(pool, rid, since_seq=since_seq, limit=200)
     self._send_json({"messages": [_msg_to_dict(m) for m in msgs]})
 
 
@@ -473,12 +586,102 @@ async def _handle_emit(self, room_id, data):
                 rid,
             )
         target_ids = [r["id"] for r in target_rows]
-    msg = await _emit(
-        pool, rid, human_role, kind, content,
-        to_role_ids=target_ids,
-        token_used=data.get("token_used", 0),
-    )
+    from src.agent.room.message_bus import RoomClosed, RoomNotFound
+    try:
+        msg = await _emit(
+            pool, rid, human_role, kind, content,
+            to_role_ids=target_ids,
+            token_used=data.get("token_used", 0),
+        )
+    except (RoomClosed, RoomNotFound) as exc:
+        return self._send_json({"error": str(exc)}, 400)
     self._send_json({"ok": True, "message": _msg_to_dict(msg)})
+
+
+def _task_to_dict(t):
+    return {
+        "id": str(t.id), "room_id": str(t.room_id),
+        "title": t.title, "description": t.description,
+        "assigned_role_id": str(t.assigned_role_id) if t.assigned_role_id else None,
+        "status": t.status.value,
+        "depends_on": [str(x) for x in t.depends_on],
+        "result_message_id": str(t.result_message_id) if t.result_message_id else None,
+        "created_at": t.created_at.isoformat(),
+        "started_at": t.started_at.isoformat() if t.started_at else None,
+        "completed_at": t.completed_at.isoformat() if t.completed_at else None,
+    }
+
+
+async def _handle_list_tasks(self, room_id):
+    from uuid import UUID as _UUID
+    from src.agent.room import db as room_db
+    pool = await _get_room_pool()
+    try:
+        rid = _UUID(str(room_id))
+    except ValueError:
+        return self._send_json({"error": "invalid room id"}, 400)
+    tasks = await room_db.list_tasks(pool, rid)
+    self._send_json({"tasks": [_task_to_dict(t) for t in tasks]})
+
+
+async def _handle_create_task(self, room_id, data):
+    from datetime import datetime, timezone
+    from uuid import UUID as _UUID
+    from src.agent.room import db as room_db
+    from src.agent.room.message_bus import emit as _emit
+    from src.agent.room.models import MessageKind, RoomRole, RoleType
+
+    pool = await _get_room_pool()
+    try:
+        rid = _UUID(str(room_id))
+    except ValueError:
+        return self._send_json({"error": "invalid room id"}, 400)
+
+    title = (data.get("title") or "").strip()
+    if not title:
+        return self._send_json({"error": "title required"}, 400)
+    try:
+        role_id = _UUID(str(data.get("assigned_role_id")))
+    except (TypeError, ValueError):
+        return self._send_json({"error": "assigned_role_id required"}, 400)
+
+    depends_on = []
+    for dep in data.get("depends_on") or []:
+        try:
+            depends_on.append(_UUID(str(dep)))
+        except ValueError:
+            return self._send_json({"error": f"invalid depends_on: {dep}"}, 400)
+
+    async with pool.acquire() as conn:
+        role_row = await conn.fetchrow(
+            "SELECT display_name FROM room_roles "
+            "WHERE id = $1 AND room_id = $2 AND role_type = 'cli' "
+            "AND left_at IS NULL",
+            role_id, rid,
+        )
+    if not role_row:
+        return self._send_json({"error": "role not found in room"}, 400)
+
+    try:
+        task = await room_db.create_task(
+            pool, rid, title, data.get("description") or "",
+            assigned_role_id=role_id, depends_on=depends_on,
+        )
+    except ValueError as exc:
+        return self._send_json({"error": str(exc)}, 400)
+
+    human_id, human_name = await _resolve_human_role(pool, rid)
+    if human_id:
+        human_role = RoomRole(
+            id=human_id, room_id=rid, role_type=RoleType.HUMAN,
+            display_name=human_name, joined_at=datetime.now(timezone.utc),
+        )
+        await _emit(
+            pool, rid, human_role, MessageKind.SYSTEM,
+            f"任务已创建：{title} → {role_row['display_name']}",
+        )
+
+    self._send_json({"ok": True, "task": _task_to_dict(task)})
 
 
 # 让 _handle_* 能用 self
@@ -486,6 +689,8 @@ ClientHandler._handle_list_rooms = _handle_list_rooms
 ClientHandler._handle_get_room = _handle_get_room
 ClientHandler._handle_list_messages = _handle_list_messages
 ClientHandler._handle_emit = _handle_emit
+ClientHandler._handle_list_tasks = _handle_list_tasks
+ClientHandler._handle_create_task = _handle_create_task
 
 
 # ── 入口 ───────────────────────────────────────────

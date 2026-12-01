@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Aiglade 拟人测试</title>
+<link rel="stylesheet" href="sidepanel.css">
+</head>
+<body>
+<header>
+  <h1>🌿 Aiglade 拟人测试</h1>
+  <span id="pairStatus" class="pill">未配对</span>
+</header>
+
+<section class="card">
+  <h2>连接本机 daemon</h2>
+  <label>地址 <input id="daemonUrl" value="http://127.0.0.1:17600"></label>
+  <label>配对码 <input id="pairCode" placeholder="6 位数字" inputmode="numeric"></label>
+  <button id="pairBtn" class="primary">配对</button>
+</section>
+
+<section class="card">
+  <h2>测试设置</h2>
+  <label>目标标签页 <select id="targetTab"></select></label>
+  <label>模式 <select id="mode">
+    <option value="auto">自动探索</option>
+    <option value="replay">录制回放</option>
+  </select></label>
+  <label>人设 <input id="persona" placeholder="例如：急躁的中年用户"></label>
+  <label>目标 <textarea id="goal" rows="2" placeholder="例如：完成注册并买一件商品"></textarea></label>
+  <label>模型 <input id="model" value="fm-v1-pro"></label>
+  <label>最大步数 <input id="maxSteps" type="number" value="10" min="1" max="30"></label>
+  <div class="row">
+    <button id="grantBtn">授权当前站点</button>
+  </div>
+  <div class="row" id="recordRow" hidden>
+    <button id="recordBtn">开始录制</button>
+    <button id="recordStopBtn" disabled>停止录制</button>
+  </div>
+  <div id="flowInfo" class="quota"></div>
+  <div class="row">
+    <button id="startBtn" class="primary">开始</button>
+    <button id="stopBtn" disabled>停止</button>
+    <button id="exportBtn" disabled>导出报告</button>
+  </div>
+</section>
+
+<section class="card">
+  <h2>状态</h2>
+  <div id="status" class="status">未开始</div>
+  <div id="quota" class="quota"></div>
+  <div id="topup" class="topup" hidden>
+    额度用完或未登录。 <a id="topupLink" target="_blank">去 alli 购买 / 登录</a>
+  </div>
+</section>
+
+<section class="card">
+  <h2>步骤</h2>
+  <div id="steps" class="steps"></div>
+  <div id="shotBox" class="shot"></div>
+</section>
+
+<section class="card">
+  <h2>报告</h2>
+  <div id="report" class="report">—</div>
+</section>
+
+<script src="persona_core.js"></script>
+<script src="sidepanel.js"></script>
+</body>
+</html>

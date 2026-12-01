@@ -30,6 +30,50 @@ Aiglade
 5. **统一模型**：freemodel 网关，一个 key 通 34+ 平台
 6. **开放接入**：adapter 协议，新 agent 写 adapter 即进生态
 
+## 安装（独立 CLI）
+
+```bash
+pipx install .          # 或 pip install -e .
+aiglade project new demo --stack python
+aiglade disk scan .
+aiglade login           # 保存 alli.website 网关 key
+```
+
+命令：`project new`、`disk scan/tidy/restore`、`serve`（扩展 daemon）、`room`。
+`test persona` 在浏览器扩展里运行（CLI 会提示）。
+
+```bash
+aiglade disk tidy .              # dry-run
+aiglade disk tidy . --apply      # 确认后移到 .aiglade_trash，可 restore
+aiglade serve                    # 127.0.0.1:17600，打印一次性配对码
+```
+
+## 拟人测试扩展
+
+`extension/` 是 Chrome/Edge MV3 扩展：选一个人设，让 AI 像真实用户一样操作页面，
+输出步骤、截图和问题报告。支持自动探索和录制回放两种模式。
+
+```bash
+aiglade serve        # 本机 daemon，打印配对码
+```
+
+Chrome/Edge 加载 `extension/` 解压目录，侧边栏里配对即可。
+免费试用 3 次（daemon 配 `AIGLADE_TRIAL_KEY`）；登录后用自己的额度，
+额度不足会跳 alli 控制台。详见 [extension/README.md](extension/README.md)。
+
+## Room（多 agent 协作室）
+
+所有消息落 PostgreSQL，支持多 CLI / Skill 进程、任务 DAG、浏览器时间线。
+
+```bash
+python aiglade.py room open --name=demo --cli=hermes1 --skill=ocr_card
+python aiglade.py room list
+python aiglade.py start        # 打开 http://localhost:8765/room
+```
+
+使用说明与后端配置见 [docs/room/README.md](docs/room/README.md)，
+实现与测试记录见 [W2 里程碑](docs/milestones/2026-12-01-room-w2-cli-launch.md)。
+
 ## 快速开始
 
 ```bash
@@ -49,8 +93,12 @@ python cli.py
 - **M3**：工具 agent 注册 + MCP 调用链路打通
 - **M4**：编排场景：graph 多 agent 协作 demo
 
+## License
+
+MIT。见 [LICENSE](LICENSE)。
+
 ## 相关链接
 
-- FreeModel: https://model.leyijian.com
-- mcshared: https://model.leyijian.com/mcp
+- FreeModel 网关: https://alli.website/v1
+- mcshared: 原 `model.leyijian.com/mcp` 域名已失效，待更新
 - 文档: https://aiglade.cn

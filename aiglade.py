@@ -15,6 +15,13 @@ import shutil
 import subprocess
 from pathlib import Path
 
+# Windows 控制台默认 GBK，输出 ✓/中文会 UnicodeEncodeError；统一成 UTF-8。
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+    except (AttributeError, ValueError):
+        pass
+
 VERSION = "0.1.0"
 PROJECT_DIR = Path(__file__).parent
 CONFIG_DIR = Path.home() / ".aiglade"
@@ -23,7 +30,7 @@ CONFIG_FILE = CONFIG_DIR / "config.json"
 # FreeModel 默认配置
 DEFAULT_CONFIG = {
     "freemodel_api_key": "",
-    "freemodel_base_url": "https://model.leyijian.com/v1",
+    "freemodel_base_url": "https://alli.website/v1",
     "default_agent": "hermes",
     "port": 8765,
 }
@@ -141,6 +148,9 @@ def cmd_start():
     server_py = PROJECT_DIR / "src" / "client" / "server.py"
     if server_py.exists():
         env = os.environ.copy()
+        env["FREEMODEL_KEY"] = config["freemodel_api_key"]
+        env["FREEMODEL_API"] = config["freemodel_base_url"]
+        # 兼容 hermes 侧的环境变量名
         env["FREEMODEL_API_KEY"] = config["freemodel_api_key"]
         env["FREEMODEL_BASE_URL"] = config["freemodel_base_url"]
 

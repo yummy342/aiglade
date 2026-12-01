@@ -17,6 +17,8 @@ body{font:13px/1.5 'Segoe UI','Microsoft YaHei',sans-serif;background:var(--bg);
 header{background:var(--card);padding:10px 16px;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:12px}
 header h1{font-size:14px;color:var(--accent)}
 header select{flex:1;max-width:400px;background:var(--bg);color:var(--text);border:1px solid var(--border);padding:6px 10px;border-radius:4px}
+header input[type=text]{width:200px;background:var(--bg);color:var(--text);border:1px solid var(--border);padding:6px 10px;border-radius:4px;font-size:12px}
+header .arch{display:flex;align-items:center;gap:4px;color:var(--muted);font-size:11px;white-space:nowrap}
 .main{flex:1;display:flex;overflow:hidden}
 .roles{width:200px;background:var(--card);border-right:1px solid var(--border);padding:12px;overflow-y:auto}
 .roles h3{font-size:12px;color:var(--muted);text-transform:uppercase;margin-bottom:8px}
@@ -37,9 +39,18 @@ header select{flex:1;max-width:400px;background:var(--bg);color:var(--text);bord
 .msg.cli→cli{border-left-color:var(--cli-cli)}
 .msg.system{border-left-color:var(--system);background:#f8514911}
 .composer{background:var(--card);border-top:1px solid var(--border);padding:10px 16px;display:flex;gap:8px}
+.composer select{background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:4px;padding:0 8px;font-size:12px}
+.composer select:disabled{opacity:0.45}
 .composer textarea{flex:1;background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:4px;padding:8px;font-family:inherit;font-size:12px;resize:none;min-height:36px}
 .composer button{background:var(--accent);color:#fff;border:none;padding:0 20px;border-radius:4px;cursor:pointer}
 .composer button:disabled{opacity:0.4;cursor:not-allowed}
+.tasks{margin-top:18px}
+.task{padding:6px 8px;margin-bottom:4px;border-radius:4px;background:var(--bg);border:1px solid var(--border);font-size:11px}
+.task .title{color:var(--text);word-break:break-word}
+.task .status{color:var(--muted);font-size:10px;margin-top:2px}
+.task.running{border-color:#d29922}
+.task.completed{border-color:#3fb950}
+.task.failed{border-color:#f85149}
 .empty{padding:40px;text-align:center;color:var(--muted)}
 </style>
 </head>
@@ -48,29 +59,48 @@ header select{flex:1;max-width:400px;background:var(--bg);color:var(--text);bord
   <h1>🌲 Aiglade — Room</h1>
   <select id="room-select"><option value="">加载中...</option></select>
   <span id="room-info" style="color:var(--muted);font-size:11px"></span>
+  <input type="text" id="search" placeholder="搜索消息（Enter，Esc 清空）">
+  <label class="arch"><input type="checkbox" id="archived"> 含已关闭</label>
   <a href="/" style="color:var(--muted);font-size:11px;margin-left:auto">← 返回主控</a>
 </header>
 <div class="main">
   <aside class="roles">
     <h3>成员</h3>
     <div id="roles-list"></div>
+    <h3 style="margin-top:16px">任务</h3>
+    <div id="tasks-list" class="tasks"><div class="status" style="color:var(--muted);font-size:10px">无</div></div>
   </aside>
   <main class="timeline" id="timeline">
     <div class="empty">选择左侧 Room 开始观察</div>
   </main>
 </div>
 <div class="composer">
+  <select id="mode" title="发送类型">
+    <option value="message">消息</option>
+    <option value="task">任务</option>
+  </select>
+  <select id="target" title="任务目标 CLI" disabled></select>
   <textarea id="input" placeholder="输入消息发给所有 CLI（Enter 发送，Shift+Enter 换行）" disabled></textarea>
   <button id="send" disabled>发送</button>
 </div>
 
 <script>
+const ROOM_TOKEN = (document.querySelector('meta[name="room-token"]') || {}).content || '';
+function api(path, opts) {
+  opts = opts || {};
+  opts.headers = Object.assign({}, opts.headers || {}, {'X-Room-Token': ROOM_TOKEN});
+  return fetch(path, opts);
+}
 let currentRoom = null;
+let roomClosed = false;
 let lastSeq = 0;
 let pollTimer = null;
+let tasksTimer = null;
+let searchQuery = '';
 
 async function loadRooms() {
-  const r = await fetch('/api/rooms').then(r=>r.json());
+  const all = document.getElementById('archived').checked;
+  const r = await api('/api/rooms?status=' + (all ? 'all' : 'active')).then(r=>r.json());
   const sel = document.getElementById('room-select');
   sel.innerHTML = '<option value="">选择 Room</option>' +
     (r.rooms||[]).map(x => `<option value="${x.id}">${x.name} (${x.status})</option>`).join('');
@@ -79,37 +109,105 @@ async function loadRooms() {
 async function loadRoom(roomId) {
   currentRoom = roomId;
   lastSeq = 0;
-  document.getElementById('input').disabled = false;
-  document.getElementById('send').disabled = false;
-  const r = await fetch('/api/rooms/' + roomId).then(r=>r.json());
+  searchQuery = '';
+  document.getElementById('search').value = '';
+  const r = await api('/api/rooms/' + roomId).then(r=>r.json());
   if (r.error) return;
+  roomClosed = r.status !== 'active';
+  document.getElementById('input').disabled = roomClosed;
+  document.getElementById('send').disabled = roomClosed;
+  document.getElementById('input').placeholder = roomClosed
+    ? 'Room 已关闭（只读）'
+    : '输入消息发给所有 CLI（Enter 发送，Shift+Enter 换行）';
   document.getElementById('room-info').textContent =
     `goal: ${r.goal} | budget: ${r.budget_tokens} | roles: ${r.roles.length}`;
   const rl = document.getElementById('roles-list');
   rl.innerHTML = r.roles.map(x =>
     `<div class="role ${x.role_type}">${x.display_name}<div class="instance">${x.role_type}${x.instance_id?` · ${x.instance_id}`:''}</div></div>`
   ).join('');
+
+  /* 任务目标：只列 CLI role */
+  const cliRoles = r.roles.filter(x => x.role_type === 'cli');
+  const tsel = document.getElementById('target');
+  tsel.innerHTML = cliRoles.length
+    ? cliRoles.map(x => `<option value="${x.id}">${x.instance_id || x.display_name}</option>`).join('')
+    : '<option value="">无 CLI</option>';
+  syncComposerMode();
+
   document.getElementById('timeline').innerHTML = '';
   await pollMessages();
+  await pollTasks();
   if (pollTimer) clearInterval(pollTimer);
+  if (tasksTimer) clearInterval(tasksTimer);
   pollTimer = setInterval(pollMessages, 2000);
+  tasksTimer = setInterval(pollTasks, 2000);
+}
+
+async function pollTasks() {
+  if (!currentRoom) return;
+  const r = await api(`/api/rooms/${currentRoom}/tasks`).then(r => r.json());
+  const list = (r.tasks || []).slice().reverse().slice(0, 10);
+  const el = document.getElementById('tasks-list');
+  el.innerHTML = list.length
+    ? list.map(t => `<div class="task ${t.status}"><div class="title">${escapeHtml(t.title)}</div><div class="status">${t.status}</div></div>`).join('')
+    : '<div class="status" style="color:var(--muted);font-size:10px">无</div>';
+}
+
+function syncComposerMode() {
+  if (roomClosed) {
+    document.getElementById('target').disabled = true;
+    document.getElementById('input').disabled = true;
+    document.getElementById('send').disabled = true;
+    document.getElementById('input').placeholder = 'Room 已关闭（只读）';
+    return;
+  }
+  const isTask = document.getElementById('mode').value === 'task';
+  document.getElementById('target').disabled = !isTask;
+  document.getElementById('input').placeholder = isTask
+    ? '输入任务标题，发给选中的 CLI（Enter 提交）'
+    : '输入消息发给所有 CLI（Enter 发送，Shift+Enter 换行）';
 }
 
 async function pollMessages() {
   if (!currentRoom) return;
-  const r = await fetch(`/api/rooms/${currentRoom}/messages?since_seq=${lastSeq}`).then(r=>r.json());
+  if (searchQuery) return;
+  const r = await api(`/api/rooms/${currentRoom}/messages?since_seq=${lastSeq}`).then(r=>r.json());
   const msgs = (r.messages || []).slice().reverse();
   for (const m of msgs) {
     if (m.seq <= lastSeq) continue;
     lastSeq = Math.max(lastSeq, m.seq);
-    const div = document.createElement('div');
-    div.className = 'msg ' + m.kind;
-    const ts = new Date(m.created_at).toLocaleTimeString('zh-CN', {hour12:false});
-    div.innerHTML = `<div class="meta">[${ts}] seq=${m.seq} · ${m.kind} · token=${m.token_used}</div><div class="content">${escapeHtml(m.content)}</div>`;
-    document.getElementById('timeline').appendChild(div);
+    appendMessage(m);
   }
   const tl = document.getElementById('timeline');
   tl.scrollTop = tl.scrollHeight;
+}
+
+function appendMessage(m) {
+  const div = document.createElement('div');
+  div.className = 'msg ' + m.kind;
+  const ts = new Date(m.created_at).toLocaleTimeString('zh-CN', {hour12:false});
+  div.innerHTML = `<div class="meta">[${ts}] seq=${m.seq} · ${m.kind} · token=${m.token_used}</div><div class="content">${escapeHtml(m.content)}</div>`;
+  document.getElementById('timeline').appendChild(div);
+}
+
+async function renderSearch() {
+  if (!currentRoom || !searchQuery) return;
+  const r = await api(
+    `/api/rooms/${currentRoom}/messages?q=${encodeURIComponent(searchQuery)}`
+  ).then(r => r.json());
+  const msgs = (r.messages || []).slice().reverse();
+  const tl = document.getElementById('timeline');
+  tl.innerHTML = `<div class="empty">搜索 “${escapeHtml(searchQuery)}” · ${msgs.length} 条</div>`;
+  for (const m of msgs) appendMessage(m);
+  tl.scrollTop = 0;
+}
+
+async function exitSearch() {
+  if (!searchQuery) return;
+  searchQuery = '';
+  lastSeq = 0;
+  document.getElementById('timeline').innerHTML = '';
+  await pollMessages();
 }
 
 function escapeHtml(s) {
@@ -120,11 +218,46 @@ document.getElementById('room-select').addEventListener('change', e => {
   if (e.target.value) loadRoom(e.target.value);
 });
 
+document.getElementById('archived').addEventListener('change', loadRooms);
+
+document.getElementById('search').addEventListener('keydown', async e => {
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    const query = e.target.value.trim();
+    if (!query) { await exitSearch(); return; }
+    searchQuery = query;
+    await renderSearch();
+  } else if (e.key === 'Escape') {
+    e.target.value = '';
+    await exitSearch();
+  }
+});
+
 async function sendMsg() {
+  if (roomClosed) return;
   const ta = document.getElementById('input');
   const content = ta.value.trim();
   if (!content || !currentRoom) return;
-  const r = await fetch(`/api/rooms/${currentRoom}/emit`, {
+
+  if (document.getElementById('mode').value === 'task') {
+    const roleId = document.getElementById('target').value;
+    if (!roleId) { alert('没有可用的 CLI role'); return; }
+    const r = await api(`/api/rooms/${currentRoom}/tasks`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({title: content, assigned_role_id: roleId}),
+    }).then(r=>r.json());
+    if (r.ok) {
+      ta.value = '';
+      pollMessages();
+      pollTasks();
+    } else {
+      alert(r.error || '创建任务失败');
+    }
+    return;
+  }
+
+  const r = await api(`/api/rooms/${currentRoom}/emit`, {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
     body: JSON.stringify({content}),
@@ -138,6 +271,7 @@ async function sendMsg() {
 }
 
 document.getElementById('send').addEventListener('click', sendMsg);
+document.getElementById('mode').addEventListener('change', syncComposerMode);
 document.getElementById('input').addEventListener('keydown', e => {
   if (e.key === 'Enter' && !e.shiftKey) {
     e.preventDefault();

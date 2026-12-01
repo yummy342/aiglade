@@ -1,0 +1,38 @@
+# 复制为 config.toml 后按需修改；config.toml 已被 .gitignore 忽略
+[model]
+provider = "auto"
+platform = ""
+model = "fm-v1-pro"
+temperature = 0.7
+max_tokens = 4096
+
+[rag]
+server_url = "http://localhost:8765"
+default_count = 5
+enabled = false
+
+[mermaid]
+theme = "default"
+output_dir = "."
+# Rust 渲染器路径；留空 = 自动查找
+exe_path = ""
+
+[memory]
+enabled = false
+dir = ""
+sync_mcshared = false
+
+[workspace]
+# 允许工具访问的路径；按本机情况填写
+allowed_paths = []
+privacy_mode = "redacted"
+
+[mcp]
+enabled = false
+
+# [mcp.servers.memory-curator]
+# url = "https://<your-mcp-host>/mcp"
+# auth = ""  # 建议用 MCSHARED_TOKEN 环境变量注入
+
+[room]
+# dsn = "postgresql://<user>@127.0.0.1:5432/aiglade"

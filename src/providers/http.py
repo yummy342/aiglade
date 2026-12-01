@@ -4,8 +4,12 @@
 此模块提供缓存的 curl 可用性检测 + 统一的编码/超时/错误处理。
 """
 
+import json
+import os
 import shutil
 import subprocess
+import tempfile
+from pathlib import Path
 from typing import Optional
 
 
@@ -38,6 +42,64 @@ def _resolve_curl() -> Optional[str]:
 def have_curl() -> bool:
     """curl 是否可用（缓存结果）"""
     return _resolve_curl() is not None
+
+
+def curl_post_json(
+    url: str,
+    headers: dict[str, str],
+    payload: dict,
+    timeout: int = 60,
+    encoding: str = "utf-8",
+) -> Optional[subprocess.CompletedProcess]:
+    """POST JSON，密钥走 curl 配置文件，不出现在 argv / 进程命令行。
+
+    返回 CompletedProcess；curl 不可用或超时返回 None。
+    """
+    curl = _resolve_curl()
+    if not curl:
+        return None
+
+    payload_file = tempfile.NamedTemporaryFile(
+        mode="w", suffix=".json", delete=False, encoding="utf-8",
+    )
+    payload_file.write(json.dumps(payload, ensure_ascii=False))
+    payload_file.close()
+    payload_path = Path(payload_file.name).as_posix()
+
+    config_file = tempfile.NamedTemporaryFile(
+        mode="w", suffix=".curl", delete=False, encoding="utf-8",
+    )
+    lines = [
+        f'url = "{url}"',
+        'request = "POST"',
+        f'data-binary = "@{payload_path}"',
+        "silent",
+        "show-error",
+        f"max-time = {int(timeout)}",
+    ]
+    for name, value in headers.items():
+        safe = str(value).replace("\\", "\\\\").replace('"', '\\"')
+        lines.append(f'header = "{name}: {safe}"')
+    config_file.write("\n".join(lines))
+    config_file.close()
+    try:
+        os.chmod(config_file.name, 0o600)
+    except OSError:
+        pass
+
+    try:
+        return subprocess.run(
+            [curl, "--config", config_file.name],
+            capture_output=True, encoding=encoding, timeout=timeout + 10,
+        )
+    except (subprocess.TimeoutExpired, OSError):
+        return None
+    finally:
+        for path in (payload_file.name, config_file.name):
+            try:
+                os.unlink(path)
+            except OSError:
+                pass
 
 
 def curl_run(
