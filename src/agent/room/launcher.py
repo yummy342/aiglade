@@ -29,6 +29,9 @@ RUNNER_PATH = PROJECT_ROOT / "src" / "agent" / "room" / "runner.py"
 SKILL_WORKER_PATH = PROJECT_ROOT / "src" / "agent" / "room" / "skill_worker.py"
 ECHO_SKILL_PATH = PROJECT_ROOT / "agents" / "skills" / "echo" / "echo_skill.py"
 OCR_SKILL_PATH = PROJECT_ROOT / "agents" / "skills" / "ocr_card" / "ocr_card_skill.py"
+WEB_FETCH_SKILL_PATH = (
+    PROJECT_ROOT / "agents" / "skills" / "web_fetch" / "web_fetch_skill.py"
+)
 
 DEFAULT_MAX_INSTANCES = 3
 DEFAULT_WORKSPACE_TEMPLATE = "~/.aiglade/rooms/{room_id}/{instance}"
@@ -155,6 +158,20 @@ BUILTIN_AGENTS: dict[str, Agent] = {
             "timeout": 60,
         },
         description="腾讯云 OCR：识别名片/图片文字并解析字段",
+    ),
+    "web_fetch": Agent(
+        id="web_fetch",
+        name="网页抓取",
+        agent_type=AgentType.SKILL,
+        launch={
+            "kind": "skill",
+            "host": "sub-cli",
+            "cmd": sys.executable,
+            "args": [str(WEB_FETCH_SKILL_PATH)],
+            "input": "json",
+            "timeout": 45,
+        },
+        description="抓取 http/https 网页并提取标题与正文",
     ),
 }
 

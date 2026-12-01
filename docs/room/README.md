@@ -56,6 +56,7 @@ python aiglade.py start        # 默认 8765
 |-------|------|------|
 | `echo` | 文本 | 原样回显 |
 | `ocr_card` | 图片路径 / URL / base64 | 腾讯云 OCR 文本行 + 名片字段 |
+| `web_fetch` | URL | 网页标题 + 正文文本（去脚本/样式） |
 
 CLI 在 Room 内通过 `call_skill("ocr_card", "<图片路径>")` 调用。
 
