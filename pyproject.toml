@@ -33,7 +33,15 @@ py-modules = ["aiglade"]
 
 [tool.setuptools.packages.find]
 include = ["aiglade_cli*", "src*"]
-exclude = ["src.client_backup_*", "src.client_backup_20260725*"]
+exclude = [
+  "src.client_backup_*",
+  "src.client_backup_20260725",
+  "src.client_backup_20260725.*",
+]
 
 [tool.setuptools.package-data]
-src = ["**/*.sql", "**/*.html", "**/*.js", "**/*.css"]
+src = [
+  "agent/room/schema.sql",
+  "auth/authorize.js",
+  "client/*.html",
+]
