@@ -12,7 +12,7 @@ import secrets
 import threading
 from pathlib import Path
 from http.server import HTTPServer, BaseHTTPRequestHandler
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 # 确保 rd-cli 在 path 中
 sys.path.insert(0, str(Path(__file__).parent.parent.parent))
@@ -121,18 +121,20 @@ class ClientHandler(BaseHTTPRequestHandler):
         elif path == "/room" or path == "/room.html":
             self._send_html("room.html")
         elif path == "/api/rooms":
-            _run_room(self._handle_list_rooms())
+            status = parse_qs(urlparse(self.path).query).get("status", ["active"])[0]
+            _run_room(self._handle_list_rooms(status))
         elif path.startswith("/api/rooms/") and path.endswith("/messages"):
             parts = path.split("/")
             room_id = parts[3]
-            qs = urlparse(self.path).query
+            qs = parse_qs(urlparse(self.path).query)
             since_seq = None
-            if "since_seq=" in qs:
+            if qs.get("since_seq"):
                 try:
-                    since_seq = int(qs.split("since_seq=")[1].split("&")[0])
+                    since_seq = int(qs["since_seq"][0])
                 except ValueError:
                     pass
-            _run_room(self._handle_list_messages(room_id, since_seq))
+            query = (qs.get("q") or [""])[0].strip() or None
+            _run_room(self._handle_list_messages(room_id, since_seq, query))
         elif path.startswith("/api/rooms/") and path.endswith("/tasks"):
             parts = path.split("/")
             _run_room(self._handle_list_tasks(parts[3]))
@@ -464,10 +466,15 @@ def _msg_to_dict(m):
     }
 
 
-async def _handle_list_rooms(self):
+async def _handle_list_rooms(self, status="active"):
     from src.agent.room import db as room_db
     pool = await _get_room_pool()
-    rooms = await room_db.list_rooms(pool, status="active", limit=50)
+    if status == "all":
+        rooms = await room_db.list_rooms(pool, status=None, limit=200)
+    elif status in ("active", "paused", "closed"):
+        rooms = await room_db.list_rooms(pool, status=status, limit=200)
+    else:
+        rooms = await room_db.list_rooms(pool, status="active", limit=200)
     self._send_json({
         "rooms": [
             {"id": str(r.id), "name": r.name, "goal": r.goal,
@@ -508,15 +515,20 @@ async def _handle_get_room(self, room_id):
     })
 
 
-async def _handle_list_messages(self, room_id, since_seq):
+async def _handle_list_messages(self, room_id, since_seq, query=None):
     from uuid import UUID as _UUID
-    from src.agent.room.message_bus import list_messages as _list
+    from src.agent.room.message_bus import (
+        list_messages as _list, search_messages as _search,
+    )
     pool = await _get_room_pool()
     try:
         rid = _UUID(str(room_id))
     except ValueError:
         return self._send_json({"error": "invalid room id"}, 400)
-    msgs = await _list(pool, rid, since_seq=since_seq, limit=200)
+    if query:
+        msgs = await _search(pool, rid, query, limit=200)
+    else:
+        msgs = await _list(pool, rid, since_seq=since_seq, limit=200)
     self._send_json({"messages": [_msg_to_dict(m) for m in msgs]})
 
 

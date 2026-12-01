@@ -49,6 +49,7 @@ python aiglade.py start        # 默认 8765
 - 左侧：成员 + 任务状态（2s 轮询）
 - composer：`消息` 广播给所有 CLI；`任务` 定向给某个 CLI
 - 时间线按 kind 着色，按 seq 游标增量拉取
+- 顶部搜索框：Enter 按内容搜索，Esc 回到实时；`含已关闭` 列出归档 Room
 
 Room API 需要 `X-Room-Token`。token 只在 `/room` 页面注入
 （`<meta name="room-token">`），浏览器自动带上；脚本调用先从页面取：

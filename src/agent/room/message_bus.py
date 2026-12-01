@@ -270,6 +270,29 @@ async def list_messages(
         return [_row_to_msg(r) for r in rows]
 
 
+async def search_messages(
+    pool: asyncpg.Pool,
+    room_id: UUID,
+    query: str,
+    limit: int = 50,
+) -> list[RoomMessage]:
+    """内容子串搜索，按 seq 倒序。中文用 ILIKE，比 simple FTS 更可靠。"""
+    async with pool.acquire() as conn:
+        rows = await conn.fetch(
+            """
+            SELECT id, room_id, seq, trace_id, from_role_id, to_role_ids,
+                   kind, content, instruct, visible_to_role_ids,
+                   created_at, token_used, parent_message_id, artifacts
+            FROM room_messages
+            WHERE room_id = $1 AND content ILIKE '%' || $2 || '%'
+            ORDER BY seq DESC
+            LIMIT $3
+            """,
+            room_id, query, limit,
+        )
+        return [_row_to_msg(r) for r in rows]
+
+
 def _row_to_msg(row: Any) -> RoomMessage:
     return RoomMessage(
         id=row["id"],

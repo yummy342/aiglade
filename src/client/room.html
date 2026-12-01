@@ -17,6 +17,8 @@ body{font:13px/1.5 'Segoe UI','Microsoft YaHei',sans-serif;background:var(--bg);
 header{background:var(--card);padding:10px 16px;border-bottom:1px solid var(--border);display:flex;align-items:center;gap:12px}
 header h1{font-size:14px;color:var(--accent)}
 header select{flex:1;max-width:400px;background:var(--bg);color:var(--text);border:1px solid var(--border);padding:6px 10px;border-radius:4px}
+header input[type=text]{width:200px;background:var(--bg);color:var(--text);border:1px solid var(--border);padding:6px 10px;border-radius:4px;font-size:12px}
+header .arch{display:flex;align-items:center;gap:4px;color:var(--muted);font-size:11px;white-space:nowrap}
 .main{flex:1;display:flex;overflow:hidden}
 .roles{width:200px;background:var(--card);border-right:1px solid var(--border);padding:12px;overflow-y:auto}
 .roles h3{font-size:12px;color:var(--muted);text-transform:uppercase;margin-bottom:8px}
@@ -57,6 +59,8 @@ header select{flex:1;max-width:400px;background:var(--bg);color:var(--text);bord
   <h1>🌲 Aiglade — Room</h1>
   <select id="room-select"><option value="">加载中...</option></select>
   <span id="room-info" style="color:var(--muted);font-size:11px"></span>
+  <input type="text" id="search" placeholder="搜索消息（Enter，Esc 清空）">
+  <label class="arch"><input type="checkbox" id="archived"> 含已关闭</label>
   <a href="/" style="color:var(--muted);font-size:11px;margin-left:auto">← 返回主控</a>
 </header>
 <div class="main">
@@ -91,9 +95,11 @@ let currentRoom = null;
 let lastSeq = 0;
 let pollTimer = null;
 let tasksTimer = null;
+let searchQuery = '';
 
 async function loadRooms() {
-  const r = await api('/api/rooms').then(r=>r.json());
+  const all = document.getElementById('archived').checked;
+  const r = await api('/api/rooms?status=' + (all ? 'all' : 'active')).then(r=>r.json());
   const sel = document.getElementById('room-select');
   sel.innerHTML = '<option value="">选择 Room</option>' +
     (r.rooms||[]).map(x => `<option value="${x.id}">${x.name} (${x.status})</option>`).join('');
@@ -102,6 +108,8 @@ async function loadRooms() {
 async function loadRoom(roomId) {
   currentRoom = roomId;
   lastSeq = 0;
+  searchQuery = '';
+  document.getElementById('search').value = '';
   document.getElementById('input').disabled = false;
   document.getElementById('send').disabled = false;
   const r = await api('/api/rooms/' + roomId).then(r=>r.json());
@@ -150,19 +158,44 @@ function syncComposerMode() {
 
 async function pollMessages() {
   if (!currentRoom) return;
+  if (searchQuery) return;
   const r = await api(`/api/rooms/${currentRoom}/messages?since_seq=${lastSeq}`).then(r=>r.json());
   const msgs = (r.messages || []).slice().reverse();
   for (const m of msgs) {
     if (m.seq <= lastSeq) continue;
     lastSeq = Math.max(lastSeq, m.seq);
-    const div = document.createElement('div');
-    div.className = 'msg ' + m.kind;
-    const ts = new Date(m.created_at).toLocaleTimeString('zh-CN', {hour12:false});
-    div.innerHTML = `<div class="meta">[${ts}] seq=${m.seq} · ${m.kind} · token=${m.token_used}</div><div class="content">${escapeHtml(m.content)}</div>`;
-    document.getElementById('timeline').appendChild(div);
+    appendMessage(m);
   }
   const tl = document.getElementById('timeline');
   tl.scrollTop = tl.scrollHeight;
+}
+
+function appendMessage(m) {
+  const div = document.createElement('div');
+  div.className = 'msg ' + m.kind;
+  const ts = new Date(m.created_at).toLocaleTimeString('zh-CN', {hour12:false});
+  div.innerHTML = `<div class="meta">[${ts}] seq=${m.seq} · ${m.kind} · token=${m.token_used}</div><div class="content">${escapeHtml(m.content)}</div>`;
+  document.getElementById('timeline').appendChild(div);
+}
+
+async function renderSearch() {
+  if (!currentRoom || !searchQuery) return;
+  const r = await api(
+    `/api/rooms/${currentRoom}/messages?q=${encodeURIComponent(searchQuery)}`
+  ).then(r => r.json());
+  const msgs = (r.messages || []).slice().reverse();
+  const tl = document.getElementById('timeline');
+  tl.innerHTML = `<div class="empty">搜索 “${escapeHtml(searchQuery)}” · ${msgs.length} 条</div>`;
+  for (const m of msgs) appendMessage(m);
+  tl.scrollTop = 0;
+}
+
+async function exitSearch() {
+  if (!searchQuery) return;
+  searchQuery = '';
+  lastSeq = 0;
+  document.getElementById('timeline').innerHTML = '';
+  await pollMessages();
 }
 
 function escapeHtml(s) {
@@ -171,6 +204,21 @@ function escapeHtml(s) {
 
 document.getElementById('room-select').addEventListener('change', e => {
   if (e.target.value) loadRoom(e.target.value);
+});
+
+document.getElementById('archived').addEventListener('change', loadRooms);
+
+document.getElementById('search').addEventListener('keydown', async e => {
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    const query = e.target.value.trim();
+    if (!query) { await exitSearch(); return; }
+    searchQuery = query;
+    await renderSearch();
+  } else if (e.key === 'Escape') {
+    e.target.value = '';
+    await exitSearch();
+  }
 });
 
 async function sendMsg() {

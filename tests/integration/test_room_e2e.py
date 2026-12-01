@@ -308,6 +308,38 @@ async def test_broker_notifies_message_and_task(pool):
 
 
 @pytest.mark.asyncio
+async def test_search_messages(pool):
+    from src.agent.room.message_bus import search_messages
+
+    room = await db.create_room(pool, name="search", goal="test")
+    try:
+        human = await _make_role(pool, room.id, "human", "yummy")
+        await emit(pool, room.id, human, MessageKind.USER_TO_CLI,
+                   "alpha unique token")
+        await emit(pool, room.id, human, MessageKind.USER_TO_CLI, "beta")
+
+        hits = await search_messages(pool, room.id, "alpha unique")
+        assert len(hits) == 1
+        assert "alpha unique token" in hits[0].content
+        assert await search_messages(pool, room.id, "no-such-text") == []
+    finally:
+        await db.close_room(pool, room.id)
+
+
+@pytest.mark.asyncio
+async def test_list_rooms_by_status(pool):
+    room = await db.create_room(pool, name="archive", goal="test")
+    await db.close_room(pool, room.id)
+    try:
+        closed = await db.list_rooms(pool, status="closed", limit=200)
+        assert room.id in {r.id for r in closed}
+        all_rooms = await db.list_rooms(pool, status=None, limit=200)
+        assert room.id in {r.id for r in all_rooms}
+    finally:
+        await db.close_room(pool, room.id)
+
+
+@pytest.mark.asyncio
 async def test_budget_close_room(pool):
     from src.agent.room.message_bus import TokenBudgetExceeded
     room = await db.create_room(pool, name="budget-test", goal="test",
