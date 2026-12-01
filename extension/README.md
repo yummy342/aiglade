@@ -49,6 +49,6 @@ zip -r ../aiglade-extension.zip . \
   -x '*.md' 'test_persona_core.js'
 ```
 
-上架前补 `icons`（16/48/128）和 `minimum_chrome_version`。
+`icons`（16/48/128）和 `minimum_chrome_version` 已就绪。
 
 Edge 侧 `side_panel` 需要较新版本；不支持时 manifest 的 action 点击会走弹窗 fallback。
