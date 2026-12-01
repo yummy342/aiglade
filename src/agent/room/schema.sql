@@ -56,8 +56,13 @@ CREATE TABLE IF NOT EXISTS room_roles (
     can_call_skill                      BOOLEAN NOT NULL DEFAULT TRUE,
     instance_id                         TEXT,
     joined_at                           TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-    left_at                             TIMESTAMPTZ
+    left_at                             TIMESTAMPTZ,
+    last_seen_seq                       BIGINT NOT NULL DEFAULT 0
 );
+
+-- 旧库补列（重启不重复消费消息）
+ALTER TABLE room_roles
+    ADD COLUMN IF NOT EXISTS last_seen_seq BIGINT NOT NULL DEFAULT 0;
 
 CREATE INDEX IF NOT EXISTS idx_roles_room ON room_roles (room_id);
 CREATE UNIQUE INDEX IF NOT EXISTS idx_roles_room_instance

@@ -175,6 +175,7 @@ UI：Room 页 composer 顶部切 `消息 / 任务`，任务模式下选目标 CL
 | 批量抓取 | 同站 BFS，`max_pages` ≤20、`max_depth` ≤2、可调请求间隔 |
 | Room API 鉴权 | `/room` 注入 token，`/api/rooms*` 要求 `X-Room-Token`，叠加回环 Origin |
 | 搜索/归档 | `/messages?q=` 内容搜索；`/api/rooms?status=all` 含已关闭 |
+| 重启上下文 | `room_roles.last_seen_seq` 持久化游标；启动加载最近 20 条作为上下文 |
 
 未做：分布式/队列化爬虫调度（当前是进程内 BFS）。
 
@@ -187,7 +188,7 @@ UI：Room 页 composer 顶部切 `消息 / 任务`，任务模式下选目标 CL
 ```bash
 export AIGLADE_PG_DSN=postgresql://aiglade@127.0.0.1:5432/aiglade
 pytest tests -q
-# 98 passed（含 12 个 PG 集成）
+# 99 passed（含 13 个 PG 集成）
 pytest tests/integration/test_room_e2e.py -v
 # 10 passed
 python scripts/demo_room.py
@@ -213,6 +214,7 @@ python scripts/demo_room.py
 | 批量抓取 | iana.org 两页 BFS（max_pages=2, depth=1）返回 2 页标题 |
 | API token | 无 token 403；有效 token 200；token + 非回环 Origin 403 |
 | 搜索/归档 | `q=alpha unique` 命中 1 条；`status=all` 125 个 Room，active 2 个 |
+| 重启游标 | 处理完消息后杀 runner，同 role 重启：msg1 回复仍 1 条，新消息正常回复 |
 | 关闭回收 | `room close` 同时停止 CLI + skill 两个进程 |
 | 页面 | `/room` 200（9385B），`/` 200（30968B） |
 

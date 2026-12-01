@@ -39,41 +39,14 @@ from src.agent.room.message_bus import (  # noqa: E402
     RoomNotFound, TokenBudgetExceeded, emit, list_messages,
 )
 from src.agent.room.models import (  # noqa: E402
-    MessageKind, RoleType, RoomMessage, RoomRole, Task,
+    MessageKind, RoomMessage, RoomRole, Task,
 )
 from src.agent.room.cli_tool import MessageCliTool  # noqa: E402
 from src.agent.room.skill_tool import CallSkillTool  # noqa: E402
 
 
-def _row_to_role(row) -> RoomRole:
-    return RoomRole(
-        id=row["id"],
-        room_id=row["room_id"],
-        agent_id=row["agent_id"],
-        role_type=RoleType(row["role_type"]),
-        display_name=row["display_name"],
-        description=row["description"],
-        can_direct_message_human=row["can_direct_message_human"],
-        can_be_directly_addressed_by_human=row["can_be_directly_addressed_by_human"],
-        can_call_skill=row["can_call_skill"],
-        instance_id=row["instance_id"],
-        joined_at=row["joined_at"],
-        left_at=row["left_at"],
-    )
-
-
 async def _load_role(pool: asyncpg.Pool, role_id: UUID) -> RoomRole | None:
-    async with pool.acquire() as conn:
-        row = await conn.fetchrow(
-            """
-            SELECT id, room_id, agent_id, role_type, display_name, description,
-                   can_direct_message_human, can_be_directly_addressed_by_human,
-                   can_call_skill, instance_id, joined_at, left_at
-            FROM room_roles WHERE id = $1
-            """,
-            role_id,
-        )
-        return _row_to_role(row) if row else None
+    return await db.get_role(pool, role_id)
 
 
 async def _human_role_ids(pool: asyncpg.Pool, room_id: UUID) -> list[UUID]:
@@ -87,6 +60,17 @@ async def _human_role_ids(pool: asyncpg.Pool, room_id: UUID) -> list[UUID]:
 
 def _addressed_to(msg: RoomMessage, role_id: UUID) -> bool:
     return not msg.to_role_ids or role_id in msg.to_role_ids
+
+
+async def _recent_context(pool: asyncpg.Pool, room_id: UUID, limit: int = 20) -> str:
+    """取最近消息作为启动上下文，避免重启后没有记忆。"""
+    history = await list_messages(pool, room_id, limit=limit)
+    lines = []
+    for msg in reversed(history):
+        text = (msg.content or "").replace("\n", " ")[:200]
+        lines.append(f"[{msg.seq}] {msg.kind.value}: {text}")
+    context = "\n".join(lines)
+    return context[-4000:] if context else ""
 
 
 async def _run_task(
@@ -170,18 +154,23 @@ async def run(room_id: UUID, role_id: UUID, name: str, agent_id: str, interval: 
             extra_tools.append(CallSkillTool(room_id, role, skills))
         if peers:
             extra_tools.append(MessageCliTool(room_id, role, peers))
+
+        context = await _recent_context(pool, room_id)
+        prompt = (
+            f"你是 Aiglade Room 中的 CLI agent「{name}」"
+            f"（agent={agent_id}）。"
+            f"可用技能：{', '.join(skills) or '(none)'}；"
+            f"其他 CLI：{', '.join(peers) or '(none)'}。"
+            "调用技能用 call_skill(skill, input)，联系其他 CLI 用 "
+            "message_cli(cli, content)，不要假装执行。"
+            "回答简洁，只说结论和必要步骤。"
+        )
+        if context:
+            prompt += (
+                "\n\n最近 Room 记录（只读上下文，不要重复回答）：\n" + context
+            )
         backend = make_backend(
-            agent,
-            extra_tools=extra_tools,
-            system_prompt=(
-                f"你是 Aiglade Room 中的 CLI agent「{name}」"
-                f"（agent={agent_id}）。"
-                f"可用技能：{', '.join(skills) or '(none)'}；"
-                f"其他 CLI：{', '.join(peers) or '(none)'}。"
-                "调用技能用 call_skill(skill, input)，联系其他 CLI 用 "
-                "message_cli(cli, content)，不要假装执行。"
-                "回答简洁，只说结论和必要步骤。"
-            ),
+            agent, extra_tools=extra_tools, system_prompt=prompt,
         )
 
         recovered = await db.reset_running_tasks(pool, room_id, role_id)
@@ -210,7 +199,9 @@ async def run(room_id: UUID, role_id: UUID, name: str, agent_id: str, interval: 
         notifier = RoomNotifier(pool, room_id)
         await notifier.start()
 
-        cursor = 0  # 从 0 起，靠 joined_at 过滤角色加入前的历史
+        # 持久化游标：重启从上次位置继续，不重复回答
+        cursor = role.last_seen_seq
+        persisted = cursor
         while not stop:
             # ASC 游标：积压时先处理最早未读，避免 DESC+LIMIT 跳过中间消息
             try:
@@ -273,6 +264,14 @@ async def run(room_id: UUID, role_id: UUID, name: str, agent_id: str, interval: 
                 await _run_task(
                     pool, room_id, role, name, backend, human_ids, task,
                 )
+
+            if cursor != persisted:
+                try:
+                    await db.update_role_cursor(pool, role_id, cursor)
+                    persisted = cursor
+                except Exception as exc:
+                    print(f"[{name}] cursor save failed: {exc}",
+                          file=sys.stderr)
 
             # 事件到达立即唤醒；interval 仅作通知丢失时的兜底轮询
             await notifier.wait(interval)

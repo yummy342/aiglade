@@ -141,7 +141,7 @@ async def close_room(pool: asyncpg.Pool, room_id: UUID) -> None:
 _ROLE_COLS = (
     "id, room_id, agent_id, role_type, display_name, description, "
     "can_direct_message_human, can_be_directly_addressed_by_human, "
-    "can_call_skill, instance_id, joined_at, left_at"
+    "can_call_skill, instance_id, joined_at, left_at, last_seen_seq"
 )
 
 
@@ -175,6 +175,20 @@ async def get_role(pool: asyncpg.Pool, role_id: UUID) -> RoomRole | None:
             f"SELECT {_ROLE_COLS} FROM room_roles WHERE id = $1", role_id,
         )
         return _row_to_role(row) if row else None
+
+
+async def update_role_cursor(
+    pool: asyncpg.Pool,
+    role_id: UUID,
+    seq: int,
+) -> None:
+    """持久化角色的消费游标，runner 重启后不重复处理。"""
+    async with pool.acquire() as conn:
+        await conn.execute(
+            "UPDATE room_roles SET last_seen_seq = GREATEST(last_seen_seq, $2) "
+            "WHERE id = $1",
+            role_id, seq,
+        )
 
 
 async def list_roles(pool: asyncpg.Pool, room_id: UUID) -> list[RoomRole]:
@@ -468,6 +482,7 @@ def _row_to_role(row: Any) -> RoomRole:
         instance_id=row["instance_id"],
         joined_at=row["joined_at"],
         left_at=row["left_at"],
+        last_seen_seq=int(row["last_seen_seq"] or 0),
     )
 
 

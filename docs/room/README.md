@@ -102,6 +102,9 @@ skill worker 用独立连接 `LISTEN room_events`，事件到达立即消费。
 失败会级联取消下游依赖；runner 重启时把本 role 遗留的 `running` 重新置为 `assigned`。
 多 runner 用 `FOR UPDATE SKIP LOCKED` 领取，不会重复执行。
 
+角色的消费游标存在 `room_roles.last_seen_seq`：runner 重启从上次位置继续，
+不重复回答；启动时会把最近 20 条消息作为只读上下文注入系统提示。
+
 ## 已知限制
 
 - 人发消息默认广播，所有 CLI 都会回；定向用任务。

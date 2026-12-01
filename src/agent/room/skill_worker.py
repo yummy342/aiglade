@@ -105,7 +105,8 @@ async def run(room_id: UUID, role_id: UUID, name: str, agent_id: str, interval: 
         notifier = RoomNotifier(pool, room_id)
         await notifier.start()
 
-        cursor = 0
+        cursor = role.last_seen_seq
+        persisted = cursor
         while not stop:
             try:
                 messages = await list_messages(
@@ -136,6 +137,14 @@ async def run(room_id: UUID, role_id: UUID, name: str, agent_id: str, interval: 
                     return 0
                 except Exception as exc:
                     print(f"[{name}] request {msg.seq} failed: {exc}",
+                          file=sys.stderr)
+
+            if cursor != persisted:
+                try:
+                    await db.update_role_cursor(pool, role_id, cursor)
+                    persisted = cursor
+                except Exception as exc:
+                    print(f"[{name}] cursor save failed: {exc}",
                           file=sys.stderr)
 
             await notifier.wait(interval)

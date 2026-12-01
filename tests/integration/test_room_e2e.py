@@ -340,6 +340,35 @@ async def test_list_rooms_by_status(pool):
 
 
 @pytest.mark.asyncio
+async def test_role_cursor_resumes(pool):
+    room = await db.create_room(pool, name="cursor", goal="test")
+    try:
+        human = await _make_role(pool, room.id, "human", "yummy")
+        cli = await _make_role(pool, room.id, "cli", "worker",
+                               agent_id="hermes", instance_id="worker")
+        assert cli.last_seen_seq == 0
+
+        first = await emit(pool, room.id, human, MessageKind.USER_TO_CLI,
+                           "first", to_role_ids=[cli.id])
+        await db.update_role_cursor(pool, cli.id, first.seq)
+
+        role = await db.get_role(pool, cli.id)
+        assert role.last_seen_seq == first.seq
+        assert await list_messages(
+            pool, room.id, since_seq=role.last_seen_seq, ascending=True,
+        ) == []
+
+        await emit(pool, room.id, human, MessageKind.USER_TO_CLI,
+                   "second", to_role_ids=[cli.id])
+        pending = await list_messages(
+            pool, room.id, since_seq=role.last_seen_seq, ascending=True,
+        )
+        assert [m.content for m in pending] == ["second"]
+    finally:
+        await db.close_room(pool, room.id)
+
+
+@pytest.mark.asyncio
 async def test_budget_close_room(pool):
     from src.agent.room.message_bus import TokenBudgetExceeded
     room = await db.create_room(pool, name="budget-test", goal="test",
