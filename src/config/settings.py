@@ -92,7 +92,7 @@ class Settings:
     mcp: MCPConfig = field(default_factory=MCPConfig)
 
     # FreeModel API
-    freemodel_api: str = "https://model.leyijian.com/api/gateway"
+    freemodel_api: str = "https://freemodel.online/v1"
     freemodel_key: str = ""
 
     @classmethod

@@ -21,7 +21,7 @@ from . import http
 
 # API Key 优先级: MC_UNIFIED_KEY / FREEMODEL_KEY / FM_GATEWAY(vault) > settings
 # 不在代码里保留默认密钥；本地用 vault 注入或 export。
-_DEFAULT_API = "https://model.leyijian.com/api/gateway"
+_DEFAULT_API = "https://freemodel.online/v1"
 
 
 @dataclass
@@ -122,36 +122,31 @@ def chat(
     settings: Settings,
     tools: list[dict] | None = None,
 ) -> AIResponse:
-    """发送聊天请求到 FreeModel
+    """发送聊天请求到 FreeModel（OpenAI 兼容 /v1/chat/completions）
 
-    注意: gateway 的 agent/run 是 **stateless** 的，只接受单个 task 字符串
-    （实测 messages 数组会被忽略，prompt_tokens 不变）。
-    多轮对话历史通过 Context Pack 拼接进 task。
+    工具调用仍走 Context Pack 的 JSON 块约定，由 runtime._parse_tool_calls 解析。
     """
     task = _build_context_pack(messages, tools, settings)
+    model = settings.model.model or "fm-v1-lite"
 
     payload: dict[str, Any] = {
-        "api_key": _get_api_config(settings)[0],
-        "task": task,
+        "model": model,
+        "messages": [{"role": "user", "content": task}],
         "temperature": settings.model.temperature,
         "max_tokens": settings.model.max_tokens,
     }
 
-    # 指定平台+模型则定向，否则后端自动路由
-    if settings.model.platform and settings.model.model:
-        payload["platform"] = settings.model.platform
-        payload["model"] = settings.model.model
+    resp = _call_freemodel_api("chat/completions", payload, settings)
 
-    resp = _call_freemodel_api("agent/run", payload, settings)
+    if resp.get("error"):
+        err = resp["error"]
+        raise RuntimeError(
+            f"FreeModel API 错误: {err.get('code', '')} "
+            f"{err.get('message', 'unknown error')}"
+        )
 
-    # 响应格式: {"code":200,"data":{"platform","model","reply","usage",...}}
-    code = resp.get("code")
-    data = resp.get("data") or {}
-    if code != 200:
-        msg = resp.get("msg", "unknown error")
-        raise RuntimeError(f"FreeModel API 错误 (code={code}): {msg}")
-
-    content = data.get("reply", "") or ""
+    choices = resp.get("choices") or [{}]
+    content = (choices[0].get("message") or {}).get("content", "") or ""
 
     # 清理可能的 [Thinking]...[Response] 标记
     if "[Response]" in content:
@@ -159,9 +154,9 @@ def chat(
 
     return AIResponse(
         content=content,
-        model=data.get("model", settings.model.model or "auto"),
-        platform=data.get("platform", settings.model.platform or "auto"),
-        usage=data.get("usage") or {},
+        model=resp.get("model") or model,
+        platform="freemodel",
+        usage=resp.get("usage") or {},
     )
 
 
@@ -222,14 +217,15 @@ def _build_context_pack(
 
 
 def list_models() -> list[dict]:
-    """列出可用模型 (GET /api/gateway/models)"""
+    """列出可用模型 (GET /v1/models)"""
     api_key, api_url = _get_api_config(global_settings)
     if not http.have_curl():
         return []
     try:
+        headers = ["-H", f"Authorization: Bearer {api_key}"] if api_key else []
         result = http.curl_run(
-            ["curl", "-s", "--max-time", "30",
-             f"{api_url}/models?api_key={api_key}"],
+            ["curl", "-s", "--max-time", "30", *headers,
+             f"{api_url}/models"],
             timeout=35,
         )
         if result is None or result.returncode != 0:

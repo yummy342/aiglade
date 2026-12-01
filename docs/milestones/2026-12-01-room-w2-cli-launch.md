@@ -177,6 +177,8 @@ UI：Room 页 composer 顶部切 `消息 / 任务`，任务模式下选目标 CL
 | 搜索/归档 | `/messages?q=` 内容搜索；`/api/rooms?status=all` 含已关闭 |
 | 重启上下文 | `room_roles.last_seen_seq` 持久化游标；启动加载最近 20 条作为上下文 |
 | Server API 测试 | 子进程起真实服务，覆盖 token 403/200、搜索、任务创建 |
+| 网关迁移 | `model.leyijian.com` 已 NXDOMAIN；provider 改 OpenAI 兼容 `freemodel.online/v1` |
+| helper 契约 | 当前桌面版走 Electron IPC，17600 HTTP helper 已移除 |
 
 未做：分布式/队列化爬虫调度（当前是进程内 BFS）。
 
@@ -189,7 +191,7 @@ UI：Room 页 composer 顶部切 `消息 / 任务`，任务模式下选目标 CL
 ```bash
 export AIGLADE_PG_DSN=postgresql://aiglade@127.0.0.1:5432/aiglade
 pytest tests -q
-# 100 passed（含 14 个 PG 集成）
+# 103 passed（含 14 个 PG 集成）
 pytest tests/integration/test_room_e2e.py -v
 # 14 passed
 python scripts/demo_room.py
@@ -268,6 +270,9 @@ rm -f ~/.aiglade/config.toml
 
 已知限制：
 
-- 本机 `model.leyijian.com` DNS 解析失败，`AgentRuntime` 的真实模型调用无法实测；
-  Room 的 CLI/Skill 链路用 `sub-cli` 后端验证。
+- `model.leyijian.com` 已 NXDOMAIN；provider 已迁到 `https://freemodel.online/v1`
+  （OpenAI 兼容）。真实模型调用仍缺有效 key：vault 的 `fm_gateway` 被该站判无效。
+- 当前桌面 App 的 HTTP helper（17600）已移除，只用 Electron IPC；
+  网页版 `/api/connect-free-model` 是历史 fallback。
+- Room 的 CLI/Skill 链路用 `sub-cli` 后端验证。
 - 单页抓取 `web_fetch` 已可用；批量爬虫调度未做。
