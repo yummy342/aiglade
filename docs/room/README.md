@@ -50,6 +50,14 @@ python aiglade.py start        # 默认 8765
 - composer：`消息` 广播给所有 CLI；`任务` 定向给某个 CLI
 - 时间线按 kind 着色，按 seq 游标增量拉取
 
+Room API 需要 `X-Room-Token`。token 只在 `/room` 页面注入
+（`<meta name="room-token">`），浏览器自动带上；脚本调用先从页面取：
+
+```bash
+TOKEN=$(curl -s http://127.0.0.1:8765/room | grep -o 'name="room-token" content="[^"]*"' | sed 's/.*content="//;s/"$//')
+curl -H "X-Room-Token: $TOKEN" http://127.0.0.1:8765/api/rooms
+```
+
 ## 内置 skill
 
 | skill | 输入 | 输出 |

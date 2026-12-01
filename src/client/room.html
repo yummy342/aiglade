@@ -81,13 +81,19 @@ header select{flex:1;max-width:400px;background:var(--bg);color:var(--text);bord
 </div>
 
 <script>
+const ROOM_TOKEN = (document.querySelector('meta[name="room-token"]') || {}).content || '';
+function api(path, opts) {
+  opts = opts || {};
+  opts.headers = Object.assign({}, opts.headers || {}, {'X-Room-Token': ROOM_TOKEN});
+  return fetch(path, opts);
+}
 let currentRoom = null;
 let lastSeq = 0;
 let pollTimer = null;
 let tasksTimer = null;
 
 async function loadRooms() {
-  const r = await fetch('/api/rooms').then(r=>r.json());
+  const r = await api('/api/rooms').then(r=>r.json());
   const sel = document.getElementById('room-select');
   sel.innerHTML = '<option value="">选择 Room</option>' +
     (r.rooms||[]).map(x => `<option value="${x.id}">${x.name} (${x.status})</option>`).join('');
@@ -98,7 +104,7 @@ async function loadRoom(roomId) {
   lastSeq = 0;
   document.getElementById('input').disabled = false;
   document.getElementById('send').disabled = false;
-  const r = await fetch('/api/rooms/' + roomId).then(r=>r.json());
+  const r = await api('/api/rooms/' + roomId).then(r=>r.json());
   if (r.error) return;
   document.getElementById('room-info').textContent =
     `goal: ${r.goal} | budget: ${r.budget_tokens} | roles: ${r.roles.length}`;
@@ -126,7 +132,7 @@ async function loadRoom(roomId) {
 
 async function pollTasks() {
   if (!currentRoom) return;
-  const r = await fetch(`/api/rooms/${currentRoom}/tasks`).then(r => r.json());
+  const r = await api(`/api/rooms/${currentRoom}/tasks`).then(r => r.json());
   const list = (r.tasks || []).slice().reverse().slice(0, 10);
   const el = document.getElementById('tasks-list');
   el.innerHTML = list.length
@@ -144,7 +150,7 @@ function syncComposerMode() {
 
 async function pollMessages() {
   if (!currentRoom) return;
-  const r = await fetch(`/api/rooms/${currentRoom}/messages?since_seq=${lastSeq}`).then(r=>r.json());
+  const r = await api(`/api/rooms/${currentRoom}/messages?since_seq=${lastSeq}`).then(r=>r.json());
   const msgs = (r.messages || []).slice().reverse();
   for (const m of msgs) {
     if (m.seq <= lastSeq) continue;
@@ -175,7 +181,7 @@ async function sendMsg() {
   if (document.getElementById('mode').value === 'task') {
     const roleId = document.getElementById('target').value;
     if (!roleId) { alert('没有可用的 CLI role'); return; }
-    const r = await fetch(`/api/rooms/${currentRoom}/tasks`, {
+    const r = await api(`/api/rooms/${currentRoom}/tasks`, {
       method: 'POST',
       headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({title: content, assigned_role_id: roleId}),
@@ -190,7 +196,7 @@ async function sendMsg() {
     return;
   }
 
-  const r = await fetch(`/api/rooms/${currentRoom}/emit`, {
+  const r = await api(`/api/rooms/${currentRoom}/emit`, {
     method: 'POST',
     headers: {'Content-Type': 'application/json'},
     body: JSON.stringify({content}),

@@ -8,6 +8,7 @@ import json
 import sys
 import os
 import asyncio
+import secrets
 import threading
 from pathlib import Path
 from http.server import HTTPServer, BaseHTTPRequestHandler
@@ -28,6 +29,9 @@ from src.agent.message import Message, Role
 
 
 _LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
+
+# Room API 的本地 token：只在 /room 页面里注入，接口要求 X-Room-Token。
+_ROOM_TOKEN = secrets.token_urlsafe(24)
 
 
 def _is_local_origin(origin: str) -> bool:
@@ -85,14 +89,31 @@ class ClientHandler(BaseHTTPRequestHandler):
             self.send_error(404)
             return
         body = html_path.read_bytes()
+        if path == "room.html":
+            meta = (
+                f'<head><meta name="room-token" content="{_ROOM_TOKEN}">'
+            ).encode("utf-8")
+            body = body.replace(b"<head>", meta, 1)
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
+        if path == "room.html":
+            self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
         self.wfile.write(body)
 
+    def _check_room_token(self, path: str) -> bool:
+        if not path.startswith("/api/rooms"):
+            return True
+        if self.headers.get("X-Room-Token", "") == _ROOM_TOKEN:
+            return True
+        self._send_json({"error": "invalid room token"}, 403)
+        return False
+
     def do_GET(self):
         path = urlparse(self.path).path
+        if not self._check_room_token(path):
+            return
         if path == "/" or path == "/index.html":
             self._send_html("aiglade.html")
         elif path == "/legacy":
@@ -210,6 +231,8 @@ class ClientHandler(BaseHTTPRequestHandler):
             return self._send_json(
                 {"error": "cross-origin request rejected"}, 403,
             )
+        if not self._check_room_token(path):
+            return
         length = int(self.headers.get("Content-Length", 0))
         body = self.rfile.read(length) if length else b"{}"
         try:
@@ -371,7 +394,9 @@ class ClientHandler(BaseHTTPRequestHandler):
             self.send_header("Access-Control-Allow-Origin", origin)
             self.send_header("Vary", "Origin")
             self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-            self.send_header("Access-Control-Allow-Headers", "Content-Type")
+            self.send_header(
+                "Access-Control-Allow-Headers", "Content-Type, X-Room-Token",
+            )
         self.end_headers()
 
 
