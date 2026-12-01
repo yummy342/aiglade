@@ -19,7 +19,7 @@ from pathlib import Path
 from . import __version__
 from .auth import clear_key, load_key, mask, save_key
 from .disk import (
-    apply_candidates, find_candidates, format_report, human_size, restore,
+    apply_candidates, find_candidates, format_report, human_size, purge, restore,
     scan_tree,
 )
 from .project import STACKS, create_project
@@ -41,7 +41,9 @@ HELP = """Aiglade CLI — 项目新建 / 磁盘整理 / 拟人测试 / 多 agent
   aiglade logout                清除本机 key
   aiglade project new <name> --stack python|next
   aiglade disk scan [path] [--json]
-  aiglade disk tidy [path] --dry-run      (M2)
+  aiglade disk tidy [path] [--apply] [--yes]
+  aiglade disk restore <manifest>
+  aiglade disk purge <trash_dir> --yes
   aiglade test persona --url ... --persona ...  (M3)
   aiglade serve                 启动扩展用的本机 daemon (M2)
   aiglade room ...              原有 Room 子命令
@@ -99,6 +101,11 @@ def _disk(rest: list[str]) -> int:
 
     restore_p = sub.add_parser("restore", help="按 manifest 恢复")
     restore_p.add_argument("manifest")
+
+    purge_p = sub.add_parser("purge", help="永久删除隔离目录")
+    purge_p.add_argument("trash_dir")
+    purge_p.add_argument("--yes", action="store_true")
+    purge_p.add_argument("--json", action="store_true")
     args = parser.parse_args(rest)
 
     if args.sub == "scan":
@@ -177,6 +184,38 @@ def _disk(rest: list[str]) -> int:
         print(f"✓ 已恢复 {len(result['restored'])} 项")
         for item in result["skipped"]:
             print(f"  - 跳过 {item['path']}: {item['reason']}")
+        return 0
+
+    if args.sub == "purge":
+        try:
+            preview = purge(Path(args.trash_dir), dry_run=True)
+        except (OSError, ValueError) as exc:
+            print(f"错误: {exc}", file=sys.stderr)
+            return 2
+        if args.json and not args.yes:
+            print(json.dumps(preview, ensure_ascii=False))
+            return 0
+        print(f"将永久删除 {preview['files']} 个文件，"
+              f"{human_size(preview['size'])}")
+        print(f"目录: {preview['purged']}")
+        if not args.yes:
+            try:
+                answer = input("不可恢复，确认删除？[y/N] ").strip()
+            except EOFError:
+                return 2
+            if answer.lower() not in ("y", "yes"):
+                print("已取消")
+                return 2
+        try:
+            result = purge(Path(args.trash_dir), dry_run=False)
+        except (OSError, ValueError) as exc:
+            print(f"错误: {exc}", file=sys.stderr)
+            return 2
+        if args.json:
+            print(json.dumps(result, ensure_ascii=False))
+        else:
+            print(f"✓ 已删除 {result['files']} 个文件，"
+                  f"释放 {human_size(result['size'])}")
         return 0
     return 2
 
