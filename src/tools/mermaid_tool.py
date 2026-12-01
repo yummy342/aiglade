@@ -18,9 +18,6 @@ def _find_mermaid_exe() -> Path | None:
     candidates = []
     if exe_path:
         candidates.append(Path(exe_path))
-    candidates.append(
-        Path("E:/claude carb/mermaid-to-svg/target/release/mermaid.exe")
-    )
     for c in candidates:
         if c.exists():
             return c.resolve()

@@ -8,6 +8,11 @@ import os
 import subprocess
 from .protocol import JSONRPCRequest
 
+try:
+    from aiglade_cli import __version__ as _VERSION
+except Exception:  # pragma: no cover
+    _VERSION = "0.1.0"
+
 # 与 providers/ 共享的 curl runner
 from ..providers import http
 
@@ -70,7 +75,9 @@ class MCPClient:
         params = {
             "protocolVersion": "2024-11-05",
             "capabilities": {},
-            "clientInfo": client_info or {"name": "rd-cli", "version": "0.2.0"},
+            "clientInfo": client_info or {
+                "name": "aiglade-cli", "version": _VERSION,
+            },
         }
         return self.send_request("initialize", params)
 

@@ -40,7 +40,7 @@ aiglade login           # 保存 alli.website 网关 key
 ```
 
 命令：`project new`、`disk scan/tidy/restore`、`serve`（扩展 daemon）、`room`。
-`test persona`（M3）还在接。
+`test persona` 在浏览器扩展里运行（CLI 会提示）。
 
 ```bash
 aiglade disk tidy .              # dry-run

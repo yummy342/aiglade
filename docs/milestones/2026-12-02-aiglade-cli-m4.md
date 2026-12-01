@@ -8,7 +8,7 @@
 ## 一、额度规则
 
 ```
-用户 key（aiglade login / FREEMODEL_KEY / OPENAI_API_KEY）
+用户 key（aiglade login / FREEMODEL_KEY）
   └ 直接放行，网关扣用户额度
 
 没有用户 key，但 daemon 配了 AIGLADE_TRIAL_KEY
@@ -27,8 +27,8 @@ export AIGLADE_TOPUP_URL=https://alli.website/console/
 aiglade serve
 ```
 
-注意：不要把试用 key 放进 `OPENAI_API_KEY`，否则会被当成用户 key，
-绕过 3 次限制。
+注意：daemon 不再读取 `OPENAI_API_KEY`，避免把别的工具的 OpenAI key
+发到网关。用户 key 用 `aiglade login` 或 `FREEMODEL_KEY`。
 
 ---
 
@@ -77,7 +77,8 @@ pytest tests/test_daemon.py tests/test_cli.py tests/test_extension_persona.py -q
 
 ## 五、E2E（用户 key 模式）
 
-扩展 + daemon（`FreeModel-账号key`）+ `fm-v1-pro`，本地测试页：
+扩展 + daemon（用户 key 经 `aiglade login`/`FREEMODEL_KEY` 注入）+ `fm-v1-pro`，
+本地测试页：
 
 ```
 状态：完成

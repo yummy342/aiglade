@@ -43,7 +43,12 @@ aiglade serve              # 127.0.0.1:17600，打印配对码
 
 ```bash
 # Chrome Web Store / Edge Add-ons 上传同一个 zip
-zip -r aiglade-extension.zip extension/
+# manifest.json 必须在压缩包根目录
+cd extension
+zip -r ../aiglade-extension.zip . \
+  -x '*.md' 'test_persona_core.js'
 ```
+
+上架前补 `icons`（16/48/128）和 `minimum_chrome_version`。
 
 Edge 侧 `side_panel` 需要较新版本；不支持时 manifest 的 action 点击会走弹窗 fallback。

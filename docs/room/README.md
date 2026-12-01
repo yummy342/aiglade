@@ -72,7 +72,7 @@ CLI 在 Room 内通过 `call_skill("ocr_card", "<图片路径>")` 调用。
 `ocr_card` 凭据从环境注入，不写代码。用 vault 启动 Room：
 
 ```bash
-node C:/project/srv-vault/srv-vault-bundle/vault-cli.js run \
+node $VAULT_CLI run \
   "腾讯云OCR-SecretId,腾讯云OCR-SecretKey" \
   "python aiglade.py room open --name=card --cli=hermes1 --skill=ocr_card"
 ```

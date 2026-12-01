@@ -20,12 +20,20 @@ env/
 
 # 部署/构建产物
 deploy_backup_*/
-src/client/client_backup_*/
+src/client_backup_*/
+build/
+dist/
+*.egg-info/
+pipeline/run_*/
+.freemodel_cleared
 /tmp/
 output.svg
 *.log
 .DS_Store
 Thumbs.db
+
+# 本机配置（用 config.example.toml 复制）
+config.toml
 
 # 编辑器
 .vscode/

@@ -244,9 +244,9 @@ demo/集成测试补 `register_agent`（room_roles FK）、测试隔离用户 co
 
 ```bash
 # 1) 起库
-PGBIN=C:/Users/yummy/.aiglade/pgenv/Library/bin
-"$PGBIN/pg_ctl.exe" -D C:/Users/yummy/.aiglade/pgdata \
-  -o "-p 5432 -h 127.0.0.1" -l C:/Users/yummy/.aiglade/pgdata/server.log -w start
+PGBIN=$HOME/.aiglade/pgenv/Library/bin
+"$PGBIN/pg_ctl.exe" -D $HOME/.aiglade/pgdata \
+  -o "-p 5432 -h 127.0.0.1" -l $HOME/.aiglade/pgdata/server.log -w start
 
 # 2) 跑测试（pytest.ini 已设 asyncio_mode=auto）
 export AIGLADE_PG_DSN=postgresql://aiglade@127.0.0.1:5432/aiglade
@@ -260,12 +260,12 @@ python -m src.client.server --port 8765
 # http://127.0.0.1:8765/room
 
 # 5) OCR skill（密钥从 vault 注入，DSN 写在 ~/.aiglade/config.toml）
-node C:/project/srv-vault/srv-vault-bundle/vault-cli.js run \
+node $VAULT_CLI run \
   "腾讯云OCR-SecretId,腾讯云OCR-SecretKey" \
   "python aiglade.py room open --name=card --cli=hermes1 --skill=ocr_card"
 
 # 6) 收尾
-"$PGBIN/pg_ctl.exe" -D C:/Users/yummy/.aiglade/pgdata stop -m fast
+"$PGBIN/pg_ctl.exe" -D $HOME/.aiglade/pgdata stop -m fast
 rm -f ~/.aiglade/config.toml
 ```
 

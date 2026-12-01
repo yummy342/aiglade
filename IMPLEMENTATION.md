@@ -177,7 +177,7 @@ pipeline/
 ```
 
 - 每个 run 独立目录，工具操作限制在 Workspace 内
-- bash/file 操作的 allowed_paths 限制为本 run 目录 + E:/wiki + E:/rag
+- bash/file 操作的 allowed_paths 限制为本 run 目录 + 配置的 allowed_paths
 
 ### 4.3 熔断保护
 
