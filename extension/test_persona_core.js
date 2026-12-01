@@ -34,4 +34,22 @@ const summary = C.summarize('p', 'g', [
 assert.deepStrictEqual(summary.issues, ['bad']);
 assert.strictEqual(summary.finished, true);
 
+const perform = C.parseReplayAction(
+  '{"action":"perform","text":"user@example.com","reason":"填写"}',
+);
+assert.strictEqual(perform.action, 'perform');
+assert.strictEqual(perform.text, 'user@example.com');
+assert.strictEqual(C.parseReplayAction('{"action":"skip","reason":"x"}').action, 'skip');
+assert.strictEqual(C.parseReplayAction('{"action":"stop"}').action, 'stop');
+assert.strictEqual(C.parseReplayAction('not json'), null);
+
+const replayMsgs = C.buildReplayMessages(
+  '急躁的用户', '完成注册',
+  {action: 'type', desc: {tag: 'input', placeholder: '邮箱'}, value: 'a@b'},
+  {url: 'https://x', title: 'T', text: 'hi', elements: []},
+  [],
+);
+assert.ok(replayMsgs[1].content.includes('录制步骤'));
+assert.ok(replayMsgs[1].content.includes('邮箱'));
+
 console.log('persona_core ok');

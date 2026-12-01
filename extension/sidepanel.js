@@ -10,6 +10,12 @@ const state = {
   steps: [],
   report: null,
   runId: '',
+  mode: 'auto',
+  flow: [],
+  recording: false,
+  recBase: 0,
+  recUrl: '',
+  recTimer: null,
 };
 
 function sleep(ms) {
@@ -61,11 +67,17 @@ async function beginRun() {
 }
 
 async function init() {
-  const saved = await chrome.storage.local.get(['daemonUrl', 'token']);
+  const saved = await chrome.storage.local.get(
+    ['daemonUrl', 'token', 'flow', 'mode'],
+  );
   state.daemon = saved.daemonUrl || DEFAULT_DAEMON;
   state.token = saved.token || '';
+  state.flow = Array.isArray(saved.flow) ? saved.flow : [];
+  state.mode = saved.mode || 'auto';
   $('daemonUrl').value = state.daemon;
+  $('mode').value = state.mode;
   setPairStatus();
+  syncMode();
   await refreshTabs();
 }
 
@@ -181,6 +193,145 @@ async function act(tabId, action) {
   return result.result;
 }
 
+async function replayStep(tabId, step, text) {
+  const [result] = await chrome.scripting.executeScript({
+    target: {tabId},
+    func: pageReplay,
+    args: [step, text],
+  });
+  return result.result;
+}
+
+/* ── 录制 ───────────────────────────────────────────────── */
+
+async function startRecord() {
+  if (state.recording) return;
+  const tab = await selectedTab();
+  if (!tab || !/^https?:/.test(tab.url || '')) {
+    setStatus('请先打开一个 http/https 页面', 'err');
+    return;
+  }
+  const origin = new URL(tab.url).origin;
+  const allowed = await chrome.permissions.contains({origins: [origin + '/*']});
+  if (!allowed) {
+    setStatus('先点「授权当前站点」', 'err');
+    return;
+  }
+  state.flow = [];
+  state.recording = true;
+  state.recBase = 0;
+  state.recUrl = tab.url || '';
+  try {
+    await chrome.scripting.executeScript({
+      target: {tabId: tab.id},
+      func: recorderInject,
+    });
+  } catch (err) {
+    state.recording = false;
+    setStatus('录制启动失败：' + err.message, 'err');
+    return;
+  }
+  state.recTimer = setInterval(pollRecorder, 500);
+  $('recordBtn').disabled = true;
+  $('recordStopBtn').disabled = false;
+  setStatus('录制中…操作页面，完成后点停止');
+  renderFlow();
+}
+
+async function pollRecorder() {
+  if (!state.recording) return;
+  const tab = await selectedTab();
+  if (!tab) return;
+  if (tab.url && tab.url !== state.recUrl && /^https?:/.test(tab.url)) {
+    state.recUrl = tab.url;
+    state.flow.push({action: 'navigate', url: tab.url});
+    state.recBase = 0;
+    try {
+      await chrome.scripting.executeScript({
+        target: {tabId: tab.id},
+        func: recorderInject,
+      });
+    } catch (e) {
+      /* 页面还在加载，下次再注入 */
+    }
+    renderFlow();
+    return;
+  }
+  try {
+    const [result] = await chrome.scripting.executeScript({
+      target: {tabId: tab.id},
+      func: recorderCollect,
+    });
+    const rec = result.result;
+    if (!rec) return;
+    if (rec.steps.length > state.recBase) {
+      state.flow.push(...rec.steps.slice(state.recBase));
+      state.recBase = rec.steps.length;
+      renderFlow();
+    }
+  } catch (e) {
+    /* 页面跳转中 */
+  }
+}
+
+async function stopRecord() {
+  if (!state.recording) return;
+  state.recording = false;
+  if (state.recTimer) {
+    clearInterval(state.recTimer);
+    state.recTimer = null;
+  }
+  const tab = await selectedTab();
+  if (tab) {
+    try {
+      const [result] = await chrome.scripting.executeScript({
+        target: {tabId: tab.id},
+        func: recorderCollect,
+      });
+      if (result.result) {
+        state.flow.push(...result.result.steps.slice(state.recBase));
+      }
+    } catch (e) {
+      /* ignore */
+    }
+  }
+  state.flow = dedupeFlow(state.flow);
+  await chrome.storage.local.set({flow: state.flow});
+  $('recordBtn').disabled = false;
+  $('recordStopBtn').disabled = true;
+  setStatus(`录制完成：${state.flow.length} 步`, 'ok');
+  renderFlow();
+}
+
+function dedupeFlow(flow) {
+  const out = [];
+  for (const step of flow) {
+    const prev = out[out.length - 1];
+    if (step.action === 'type' && prev && prev.action === 'type' &&
+        prev.desc && step.desc &&
+        prev.desc.cssPath && prev.desc.cssPath === step.desc.cssPath) {
+      out[out.length - 1] = step;
+      continue;
+    }
+    if (step.action === 'type' && !step.value) continue;
+    out.push(step);
+  }
+  return out;
+}
+
+function renderFlow() {
+  $('flowInfo').textContent = state.flow.length
+    ? `已录制 ${state.flow.length} 步`
+    : '未录制流程';
+}
+
+function syncMode() {
+  state.mode = $('mode').value;
+  $('recordRow').hidden = state.mode !== 'replay';
+  chrome.storage.local.set({mode: state.mode});
+  renderFlow();
+}
+
 async function waitLoad(tabId, timeout = 8000) {
   const deadline = Date.now() + timeout;
   while (Date.now() < deadline) {
@@ -213,6 +364,10 @@ async function start(tab) {
   if (!tab || !/^https?:/.test(tab.url || '')) {
     throw new Error('请先打开一个 http/https 页面');
   }
+  const mode = $('mode').value;
+  if (mode === 'replay' && !state.flow.length) {
+    throw new Error('先录制一段流程');
+  }
   const origin = new URL(tab.url).origin;
   const allowed = await chrome.permissions.contains({origins: [origin + '/*']});
   if (!allowed) throw new Error('先点「授权当前站点」');
@@ -231,58 +386,10 @@ async function start(tab) {
   render();
 
   try {
-    for (let i = 0; i < maxSteps && !state.stop; i += 1) {
-      setStatus(`第 ${i + 1} 步：读取页面…`);
-      const page = await snapshot(tab.id);
-      setStatus(`第 ${i + 1} 步：模型决策…`);
-      const messages = PersonaCore.buildMessages(
-        persona, goal, page, state.steps,
-      );
-      let content = await chat(messages);
-      let action = PersonaCore.parseAction(content);
-      if (!action) {
-        // 模型偶尔只叙述计划，强制重试一次
-        content = await chat([
-          ...messages,
-          {role: 'user', content: '上一条不是合法 JSON。只输出一个 JSON 对象，不要解释。'},
-        ]);
-        action = PersonaCore.parseAction(content);
-      }
-      if (!action) {
-        state.steps.push({
-          n: i + 1,
-          page: {url: page.url, title: page.title},
-          action: {action: 'error', reason: '模型输出不是合法 JSON'},
-          result: {ok: false, reason: content.slice(0, 300)},
-          shot: '',
-        });
-        render();
-        break;
-      }
-      if (action.action === 'done') {
-        state.steps.push({
-          n: i + 1,
-          page: {url: page.url, title: page.title},
-          action,
-          result: {ok: true},
-          shot: await capture(tab.windowId),
-        });
-        render();
-        break;
-      }
-      setStatus(`第 ${i + 1} 步：${action.action} #${action.index ?? ''}`);
-      const result = await act(tab.id, action);
-      await sleep(700);
-      await waitLoad(tab.id);
-      const shot = await capture(tab.windowId);
-      state.steps.push({
-        n: i + 1,
-        page: {url: page.url, title: page.title},
-        action,
-        result,
-        shot,
-      });
-      render();
+    if (mode === 'replay') {
+      await replayLoop(tab, persona, goal, maxSteps);
+    } else {
+      await autoLoop(tab, persona, goal, maxSteps);
     }
     if (!state.report) {
       state.report = PersonaCore.summarize(persona, goal, state.steps);
@@ -296,6 +403,137 @@ async function start(tab) {
     state.running = false;
     $('startBtn').disabled = false;
     $('stopBtn').disabled = true;
+  }
+}
+
+async function autoLoop(tab, persona, goal, maxSteps) {
+  for (let i = 0; i < maxSteps && !state.stop; i += 1) {
+    setStatus(`第 ${i + 1} 步：读取页面…`);
+    const page = await snapshot(tab.id);
+    setStatus(`第 ${i + 1} 步：模型决策…`);
+    const messages = PersonaCore.buildMessages(
+      persona, goal, page, state.steps,
+    );
+    let content = await chat(messages);
+    let action = PersonaCore.parseAction(content);
+    if (!action) {
+      // 模型偶尔只叙述计划，强制重试一次
+      content = await chat([
+        ...messages,
+        {role: 'user', content: '上一条不是合法 JSON。只输出一个 JSON 对象，不要解释。'},
+      ]);
+      action = PersonaCore.parseAction(content);
+    }
+    if (!action) {
+      state.steps.push({
+        n: i + 1,
+        page: {url: page.url, title: page.title},
+        action: {action: 'error', reason: '模型输出不是合法 JSON'},
+        result: {ok: false, reason: content.slice(0, 300)},
+        shot: '',
+      });
+      render();
+      break;
+    }
+    if (action.action === 'done') {
+      state.steps.push({
+        n: i + 1,
+        page: {url: page.url, title: page.title},
+        action,
+        result: {ok: true},
+        shot: await capture(tab.windowId),
+      });
+      render();
+      break;
+    }
+    setStatus(`第 ${i + 1} 步：${action.action} #${action.index ?? ''}`);
+    const result = await act(tab.id, action);
+    await sleep(700);
+    await waitLoad(tab.id);
+    const shot = await capture(tab.windowId);
+    state.steps.push({
+      n: i + 1,
+      page: {url: page.url, title: page.title},
+      action,
+      result,
+      shot,
+    });
+    render();
+  }
+}
+
+async function replayLoop(tab, persona, goal, maxSteps) {
+  const flow = state.flow
+    .filter((s) => s.action === 'click' || s.action === 'type')
+    .slice(0, maxSteps);
+  for (let i = 0; i < flow.length && !state.stop; i += 1) {
+    const step = flow[i];
+    setStatus(`回放 ${i + 1}/${flow.length}：${step.action}`);
+    const page = await snapshot(tab.id);
+    const messages = PersonaCore.buildReplayMessages(
+      persona, goal, step, page, state.steps,
+    );
+    let content = await chat(messages);
+    let action = PersonaCore.parseReplayAction(content);
+    if (!action) {
+      content = await chat([
+        ...messages,
+        {role: 'user', content: '上一条不是合法 JSON。只输出一个对象。'},
+      ]);
+      action = PersonaCore.parseReplayAction(content);
+    }
+    if (!action) {
+      state.steps.push({
+        n: i + 1,
+        page: {url: page.url, title: page.title},
+        action: {action: 'error', reason: '模型输出不是合法 JSON'},
+        result: {ok: false, reason: content.slice(0, 300)},
+        shot: '',
+      });
+      render();
+      break;
+    }
+    if (action.action === 'stop') {
+      state.steps.push({
+        n: i + 1,
+        page: {url: page.url, title: page.title},
+        action: {
+          action: 'done', reason: action.reason, issue: action.issue,
+        },
+        result: {ok: true},
+        shot: await capture(tab.windowId),
+      });
+      render();
+      break;
+    }
+    if (action.action === 'skip') {
+      state.steps.push({
+        n: i + 1,
+        page: {url: page.url, title: page.title},
+        action: {
+          action: 'skip', reason: action.reason, issue: action.issue,
+        },
+        result: {ok: true},
+        shot: '',
+      });
+      render();
+      continue;
+    }
+    const text = action.text || step.value || '';
+    const result = await replayStep(tab.id, step, text);
+    await sleep(700);
+    await waitLoad(tab.id);
+    state.steps.push({
+      n: i + 1,
+      page: {url: page.url, title: page.title},
+      action: {
+        action: step.action, text,
+        reason: action.reason, issue: action.issue,
+      },
+      result,
+      shot: await capture(tab.windowId),
+    });
+    render();
   }
 }
 
@@ -464,10 +702,133 @@ function pageAction(action) {
   return {ok: false, reason: 'unknown action'};
 }
 
+function pageReplay(step, text) {
+  const desc = step.desc || {};
+  let el = null;
+  if (desc.id) el = document.getElementById(desc.id);
+  if (!el && desc.name) {
+    try {
+      el = document.querySelector('[name="' + CSS.escape(desc.name) + '"]');
+    } catch (e) { /* ignore */ }
+  }
+  if (!el && desc.cssPath) {
+    try {
+      el = document.querySelector(desc.cssPath);
+    } catch (e) { /* ignore */ }
+  }
+  if (!el) {
+    const nodes = Array.from(document.querySelectorAll(
+      'a,button,input,textarea,select,[role=button],[role=link]',
+    ));
+    el = nodes.find((node) => {
+      const value = (node.innerText || node.value ||
+        node.getAttribute('aria-label') || node.placeholder || '')
+        .trim().replace(/\s+/g, ' ').slice(0, 80);
+      return value === desc.text &&
+        node.tagName.toLowerCase() === desc.tag;
+    }) || null;
+  }
+  if (!el) return {ok: false, reason: 'element not found'};
+  el.scrollIntoView({block: 'center'});
+
+  if (step.action === 'click') {
+    el.click();
+    return {ok: true};
+  }
+  if (step.action === 'type') {
+    el.focus();
+    const value = text != null && text !== '' ? String(text) : String(step.value || '');
+    if (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA') {
+      const proto = el.tagName === 'TEXTAREA'
+        ? window.HTMLTextAreaElement.prototype
+        : window.HTMLInputElement.prototype;
+      const setter = Object.getOwnPropertyDescriptor(proto, 'value').set;
+      setter.call(el, value);
+      el.dispatchEvent(new Event('input', {bubbles: true}));
+      el.dispatchEvent(new Event('change', {bubbles: true}));
+    } else if (el.tagName === 'SELECT') {
+      el.value = value;
+      el.dispatchEvent(new Event('change', {bubbles: true}));
+    } else {
+      return {ok: false, reason: 'element is not editable'};
+    }
+    return {ok: true};
+  }
+  return {ok: false, reason: 'unsupported recorded action'};
+}
+
+function recorderInject() {
+  if (window.__aigladeRec && window.__aigladeRec.active) return 'exists';
+  const rec = {steps: [], active: true};
+  window.__aigladeRec = rec;
+  const selector = 'a,button,input,textarea,select,[role=button],[role=link]';
+
+  function cssPath(el) {
+    if (el.id) return '#' + CSS.escape(el.id);
+    const parts = [];
+    let node = el;
+    while (node && node.nodeType === 1 && parts.length < 5) {
+      let part = node.tagName.toLowerCase();
+      if (node.getAttribute && node.getAttribute('name')) {
+        part += '[name="' + node.getAttribute('name') + '"]';
+      } else if (typeof node.className === 'string' && node.className.trim()) {
+        part += '.' + CSS.escape(node.className.trim().split(/\s+/)[0]);
+      }
+      parts.unshift(part);
+      node = node.parentElement;
+    }
+    return parts.join(' > ');
+  }
+
+  function describe(el) {
+    const text = (el.innerText || el.value || el.getAttribute('aria-label') ||
+      el.placeholder || '').trim().replace(/\s+/g, ' ').slice(0, 80);
+    return {
+      tag: el.tagName.toLowerCase(),
+      id: el.id || '',
+      name: el.getAttribute('name') || '',
+      type: el.type || '',
+      placeholder: el.placeholder || '',
+      ariaLabel: el.getAttribute('aria-label') || '',
+      text,
+      cssPath: cssPath(el),
+    };
+  }
+
+  document.addEventListener('click', (event) => {
+    if (!rec.active) return;
+    const el = event.target.closest(selector);
+    if (!el) return;
+    rec.steps.push({action: 'click', desc: describe(el), ts: Date.now()});
+  }, true);
+
+  const onValue = (event) => {
+    if (!rec.active) return;
+    const el = event.target;
+    if (!el || !['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName)) return;
+    rec.steps.push({
+      action: 'type', desc: describe(el), value: String(el.value || ''),
+      ts: Date.now(),
+    });
+  };
+  document.addEventListener('change', onValue, true);
+  document.addEventListener('blur', onValue, true);
+  return 'ok';
+}
+
+function recorderCollect() {
+  return window.__aigladeRec
+    ? {steps: window.__aigladeRec.steps}
+    : null;
+}
+
 /* ── 绑定 ───────────────────────────────────────────────── */
 
 $('pairBtn').addEventListener('click', pair);
 $('grantBtn').addEventListener('click', grantCurrent);
+$('mode').addEventListener('change', syncMode);
+$('recordBtn').addEventListener('click', startRecord);
+$('recordStopBtn').addEventListener('click', stopRecord);
 $('startBtn').addEventListener('click', async () => {
   try {
     const tab = await selectedTab();

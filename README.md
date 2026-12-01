@@ -51,7 +51,7 @@ aiglade serve                    # 127.0.0.1:17600，打印一次性配对码
 ## 拟人测试扩展
 
 `extension/` 是 Chrome/Edge MV3 扩展：选一个人设，让 AI 像真实用户一样操作页面，
-输出步骤、截图和问题报告。
+输出步骤、截图和问题报告。支持自动探索和录制回放两种模式。
 
 ```bash
 aiglade serve        # 本机 daemon，打印配对码

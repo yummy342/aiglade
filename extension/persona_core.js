@@ -95,6 +95,62 @@
     return out;
   }
 
+  function describeElement(desc) {
+    if (!desc) return '(unknown)';
+    const parts = [desc.tag || 'element'];
+    if (desc.id) parts.push(`id="${desc.id}"`);
+    if (desc.name) parts.push(`name="${desc.name}"`);
+    if (desc.type) parts.push(`type=${desc.type}`);
+    if (desc.placeholder) parts.push(`placeholder="${desc.placeholder}"`);
+    if (desc.text) parts.push(`text="${desc.text}"`);
+    return parts.join(' ');
+  }
+
+  function buildReplayMessages(persona, goal, step, page, steps) {
+    const system =
+      '你是网页回归测试员，正在按录制好的流程重放。' +
+      '你必须只输出一个 JSON 对象，不要解释。\n' +
+      '可用动作：\n' +
+      '{"action":"perform","text":"输入内容（仅 type 步骤需要）","reason":"...","issue":"发现的问题，可选"}\n' +
+      '{"action":"skip","reason":"为什么跳过","issue":"可选"}\n' +
+      '{"action":"stop","reason":"为什么停止","issue":"总结问题，可选"}\n' +
+      '规则：click 步骤一般 perform；type 步骤按人设改写输入内容；' +
+      '如果当前页面已经没有目标元素，选择 skip 或 stop。';
+
+    const user = [
+      `人设：${persona}`,
+      `目标：${goal}`,
+      `录制步骤：${step.action} ${describeElement(step.desc)}` +
+        (step.value ? ` 原值="${step.value}"` : ''),
+      `当前页面：${page.url}`,
+      `标题：${page.title}`,
+      `页面文字（截断）：${page.text}`,
+      '当前可操作元素：',
+      elementLines(page.elements) || '(无)',
+      '已执行步骤：',
+      historyLines(steps) || '(无)',
+      '输出本步动作 JSON：',
+    ].join('\n');
+
+    return [
+      {role: 'system', content: system},
+      {role: 'user', content: user},
+    ];
+  }
+
+  function parseReplayAction(text) {
+    const obj = extractJson(text);
+    if (!obj || typeof obj !== 'object') return null;
+    const action = String(obj.action || '').toLowerCase();
+    if (!['perform', 'skip', 'stop'].includes(action)) return null;
+    return {
+      action,
+      text: String(obj.text || ''),
+      reason: String(obj.reason || '').slice(0, 300),
+      issue: String(obj.issue || '').slice(0, 500),
+    };
+  }
+
   function summarize(persona, goal, steps) {
     const issues = (steps || [])
       .map((s) => (s.action && s.action.issue) || '')
@@ -108,5 +164,8 @@
     };
   }
 
-  root.PersonaCore = {buildMessages, parseAction, summarize};
+  root.PersonaCore = {
+    buildMessages, parseAction, summarize,
+    buildReplayMessages, parseReplayAction, describeElement,
+  };
 })(typeof globalThis !== 'undefined' ? globalThis : this);
