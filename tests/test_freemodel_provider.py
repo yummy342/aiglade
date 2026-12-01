@@ -25,6 +25,7 @@ def test_chat_parses_openai_response(monkeypatch):
     resp = fm.chat([Message.user("hi")], settings)
 
     assert seen["endpoint"] == "chat/completions"
+    assert seen["payload"]["model"] == settings.model.model
     assert seen["payload"]["messages"][0]["role"] == "user"
     assert resp.content == "hello"
     assert resp.usage["total_tokens"] == 9

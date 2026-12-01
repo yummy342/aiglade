@@ -127,7 +127,7 @@ def chat(
     工具调用仍走 Context Pack 的 JSON 块约定，由 runtime._parse_tool_calls 解析。
     """
     task = _build_context_pack(messages, tools, settings)
-    model = settings.model.model or "fm-v1-lite"
+    model = settings.model.model or "fm-v1-pro"
 
     payload: dict[str, Any] = {
         "model": model,

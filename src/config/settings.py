@@ -23,7 +23,7 @@ else:
 class ModelConfig:
     """AI 模型配置"""
     platform: str = ""
-    model: str = ""
+    model: str = "fm-v1-pro"
     temperature: float = 0.7
     max_tokens: int = 4096
 
