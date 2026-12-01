@@ -44,4 +44,5 @@ enabled = true
 # memory-curator — 知识图谱 MCP 服务
 [mcp.servers.memory-curator]
 url = "https://model.leyijian.com/mcp"
-auth = "Bearer ***REMOVED***"
+# 令牌从环境注入：MCSHARED_TOKEN（vault 条目注入后自动可用）
+auth = ""

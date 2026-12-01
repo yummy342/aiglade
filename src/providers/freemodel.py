@@ -19,8 +19,8 @@ from ..agent.message import Message
 from ..security import redact as _redact
 from . import http
 
-# API Key 优先级: 环境变量 FREEMODEL_KEY > settings.freemodel_key > 默认值
-_DEFAULT_KEY = "***REMOVED***"
+# API Key 优先级: MC_UNIFIED_KEY / FREEMODEL_KEY / FM_GATEWAY(vault) > settings
+# 不在代码里保留默认密钥；本地用 vault 注入或 export。
 _DEFAULT_API = "https://model.leyijian.com/api/gateway"
 
 
@@ -38,8 +38,9 @@ def _get_api_config(settings: Settings) -> tuple[str, str]:
     key = (
         os.environ.get("MC_UNIFIED_KEY")
         or os.environ.get("FREEMODEL_KEY")
+        or os.environ.get("FM_GATEWAY")
         or settings.freemodel_key
-        or _DEFAULT_KEY
+        or ""
     )
     api = os.environ.get("FREEMODEL_API") or settings.freemodel_api or _DEFAULT_API
     return key, api
@@ -89,6 +90,11 @@ def _call_freemodel_api(endpoint: str, payload: dict, settings: Settings | None 
     if settings is None:
         settings = global_settings
     api_key, api_url = _get_api_config(settings)
+    if not api_key:
+        raise RuntimeError(
+            "FreeModel API key missing: set FREEMODEL_KEY or run via vault "
+            "(fm_gateway)"
+        )
     url = f"{api_url}/{endpoint}"
 
     body_json = json.dumps(payload, ensure_ascii=False)

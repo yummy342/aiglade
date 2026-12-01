@@ -4,6 +4,7 @@
 """
 
 import json
+import os
 import subprocess
 from .protocol import JSONRPCRequest
 
@@ -16,6 +17,10 @@ class MCPClient:
 
     def __init__(self, server_url: str, auth_header: str | None = None):
         self.url = server_url
+        if not auth_header:
+            token = os.environ.get("MCSHARED_TOKEN", "")
+            if token:
+                auth_header = f"Bearer {token}"
         self.auth = auth_header
         self._req_id = 0
 

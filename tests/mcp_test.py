@@ -1,4 +1,5 @@
 """MCP 连通性测试 — 验证 memory-curator 服务器发现工具"""
+import os
 import sys
 from pathlib import Path
 
@@ -9,7 +10,8 @@ from src.mcp.client import MCPClient
 
 client = MCPClient(
     "https://model.leyijian.com/mcp",
-    auth_header="Authorization: Bearer ***REMOVED***",
+    auth_header=f"Bearer {os.environ['MCSHARED_TOKEN']}"
+    if os.environ.get("MCSHARED_TOKEN") else None,
 )
 
 # 1. Initialize
