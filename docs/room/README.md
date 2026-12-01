@@ -50,6 +50,27 @@ python aiglade.py start        # 默认 8765
 - composer：`消息` 广播给所有 CLI；`任务` 定向给某个 CLI
 - 时间线按 kind 着色，按 seq 游标增量拉取
 
+## 内置 skill
+
+| skill | 输入 | 输出 |
+|-------|------|------|
+| `echo` | 文本 | 原样回显 |
+| `ocr_card` | 图片路径 / URL / base64 | 腾讯云 OCR 文本行 + 名片字段 |
+
+CLI 在 Room 内通过 `call_skill("ocr_card", "<图片路径>")` 调用。
+
+`ocr_card` 凭据从环境注入，不写代码。用 vault 启动 Room：
+
+```bash
+node C:/project/srv-vault/srv-vault-bundle/vault-cli.js run \
+  "腾讯云OCR-SecretId,腾讯云OCR-SecretKey" \
+  "python aiglade.py room open --name=card --cli=hermes1 --skill=ocr_card"
+```
+
+vault 注入的变量名是 `_OCR_SECRETID` / `_OCR_SECRETKEY`；也可直接设
+`TENCENT_SECRET_ID` / `TENCENT_SECRET_KEY`。vault 环境不继承外部变量，
+DSN 要写在 `~/.aiglade/config.toml` 的 `[room] dsn`。
+
 ## 后端
 
 | host | 行为 |

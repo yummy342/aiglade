@@ -28,6 +28,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[3]
 RUNNER_PATH = PROJECT_ROOT / "src" / "agent" / "room" / "runner.py"
 SKILL_WORKER_PATH = PROJECT_ROOT / "src" / "agent" / "room" / "skill_worker.py"
 ECHO_SKILL_PATH = PROJECT_ROOT / "agents" / "skills" / "echo" / "echo_skill.py"
+OCR_SKILL_PATH = PROJECT_ROOT / "agents" / "skills" / "ocr_card" / "ocr_card_skill.py"
 
 DEFAULT_MAX_INSTANCES = 3
 DEFAULT_WORKSPACE_TEMPLATE = "~/.aiglade/rooms/{room_id}/{instance}"
@@ -140,6 +141,20 @@ BUILTIN_AGENTS: dict[str, Agent] = {
             "input": "json",
         },
         description="原样回显输入文本的示例 skill",
+    ),
+    "ocr_card": Agent(
+        id="ocr_card",
+        name="名片 OCR",
+        agent_type=AgentType.SKILL,
+        launch={
+            "kind": "skill",
+            "host": "sub-cli",
+            "cmd": sys.executable,
+            "args": [str(OCR_SKILL_PATH)],
+            "input": "json",
+            "timeout": 60,
+        },
+        description="腾讯云 OCR：识别名片/图片文字并解析字段",
     ),
 }
 

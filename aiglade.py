@@ -15,6 +15,13 @@ import shutil
 import subprocess
 from pathlib import Path
 
+# Windows 控制台默认 GBK，输出 ✓/中文会 UnicodeEncodeError；统一成 UTF-8。
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(encoding="utf-8", errors="replace")
+    except (AttributeError, ValueError):
+        pass
+
 VERSION = "0.1.0"
 PROJECT_DIR = Path(__file__).parent
 CONFIG_DIR = Path.home() / ".aiglade"
