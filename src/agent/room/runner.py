@@ -36,13 +36,14 @@ from src.agent.room import db  # noqa: E402
 from src.agent.room.backends import make_backend  # noqa: E402
 from src.agent.room.broker import RoomNotifier  # noqa: E402
 from src.agent.room.message_bus import (  # noqa: E402
-    RoomNotFound, TokenBudgetExceeded, emit, list_messages,
+    RoomClosed, RoomNotFound, TokenBudgetExceeded, emit, list_messages,
 )
 from src.agent.room.models import (  # noqa: E402
     MessageKind, RoomMessage, RoomRole, Task,
 )
 from src.agent.room.cli_tool import MessageCliTool  # noqa: E402
 from src.agent.room.skill_tool import CallSkillTool  # noqa: E402
+from src.security import redact  # noqa: E402
 
 
 async def _load_role(pool: asyncpg.Pool, role_id: UUID) -> RoomRole | None:
@@ -67,7 +68,7 @@ async def _recent_context(pool: asyncpg.Pool, room_id: UUID, limit: int = 20) ->
     history = await list_messages(pool, room_id, limit=limit)
     lines = []
     for msg in reversed(history):
-        text = (msg.content or "").replace("\n", " ")[:200]
+        text = redact(msg.content or "")[:200].replace("\n", " ")
         lines.append(f"[{msg.seq}] {msg.kind.value}: {text}")
     context = "\n".join(lines)
     return context[-4000:] if context else ""
@@ -208,7 +209,7 @@ async def run(room_id: UUID, role_id: UUID, name: str, agent_id: str, interval: 
                 messages = await list_messages(
                     pool, room_id, since_seq=cursor, limit=100, ascending=True,
                 )
-            except (TokenBudgetExceeded, RoomNotFound) as exc:
+            except (TokenBudgetExceeded, RoomClosed, RoomNotFound) as exc:
                 print(f"[{name}] stopping: {exc}", file=sys.stderr)
                 return 0
             except Exception as exc:
@@ -245,7 +246,7 @@ async def run(room_id: UUID, role_id: UUID, name: str, agent_id: str, interval: 
                         reply, to_role_ids=human_ids,
                         parent_message_id=msg.id, token_used=used,
                     )
-                except (TokenBudgetExceeded, RoomNotFound) as exc:
+                except (TokenBudgetExceeded, RoomClosed, RoomNotFound) as exc:
                     print(f"[{name}] stopping: {exc}", file=sys.stderr)
                     return 0
                 except Exception as exc:
@@ -254,7 +255,7 @@ async def run(room_id: UUID, role_id: UUID, name: str, agent_id: str, interval: 
 
             try:
                 task = await db.claim_next_task(pool, room_id, role_id)
-            except (TokenBudgetExceeded, RoomNotFound) as exc:
+            except (TokenBudgetExceeded, RoomClosed, RoomNotFound) as exc:
                 print(f"[{name}] stopping: {exc}", file=sys.stderr)
                 return 0
             except Exception as exc:

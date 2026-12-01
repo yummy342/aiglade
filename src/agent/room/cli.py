@@ -223,13 +223,17 @@ async def cmd_task_assign(args: argparse.Namespace) -> int:
 
     pool = await db.init_pool()
     try:
-        task = await db.create_task(
-            pool, room_id,
-            title=args.title,
-            description=args.description or "",
-            assigned_role_id=role_id,
-            depends_on=depends_on,
-        )
+        try:
+            task = await db.create_task(
+                pool, room_id,
+                title=args.title,
+                description=args.description or "",
+                assigned_role_id=role_id,
+                depends_on=depends_on,
+            )
+        except ValueError as exc:
+            print(f"✗ {exc}", file=sys.stderr)
+            return 2
         print(f"✓ Task {task.id} assigned to {role_id}")
         print(f"  status: {task.status.value}")
         if depends_on:

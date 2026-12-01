@@ -74,6 +74,8 @@ class RoomNotifier:
             event = json.loads(payload)
         except (TypeError, ValueError):
             return
+        if not isinstance(event, dict):
+            return
         if event.get("room_id") == self.room_id:
             self._event.set()
 

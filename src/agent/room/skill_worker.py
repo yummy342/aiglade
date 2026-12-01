@@ -112,7 +112,7 @@ async def run(room_id: UUID, role_id: UUID, name: str, agent_id: str, interval: 
                 messages = await list_messages(
                     pool, room_id, since_seq=cursor, limit=100, ascending=True,
                 )
-            except (TokenBudgetExceeded, RoomNotFound) as exc:
+            except (TokenBudgetExceeded, RoomClosed, RoomNotFound) as exc:
                 print(f"[{name}] stopping: {exc}", file=sys.stderr)
                 return 0
             except Exception as exc:
@@ -132,7 +132,7 @@ async def run(room_id: UUID, role_id: UUID, name: str, agent_id: str, interval: 
                     continue
                 try:
                     await process_request(pool, room_id, role, backend, msg)
-                except (TokenBudgetExceeded, RoomNotFound) as exc:
+                except (TokenBudgetExceeded, RoomClosed, RoomNotFound) as exc:
                     print(f"[{name}] stopping: {exc}", file=sys.stderr)
                     return 0
                 except Exception as exc:

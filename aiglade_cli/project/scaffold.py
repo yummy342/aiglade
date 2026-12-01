@@ -7,6 +7,11 @@ from pathlib import Path
 
 STACKS = ("python", "next")
 _NAME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9_-]*$")
+_RESERVED = {
+    "con", "prn", "aux", "nul",
+    *{f"com{i}" for i in range(1, 10)},
+    *{f"lpt{i}" for i in range(1, 10)},
+}
 
 
 def _python_files(name: str) -> dict[str, str]:
@@ -16,10 +21,11 @@ def _python_files(name: str) -> dict[str, str]:
             f'[project]\nname = "{name}"\nversion = "0.1.0"\n'
             f'requires-python = ">=3.11"\n\n[project.scripts]\n'
             f'{name} = "{package}.__main__:main"\n\n'
-            f'[tool.setuptools.packages.find]\ninclude = ["src*"]\n'
+            f'[tool.setuptools]\npackage-dir = {{"" = "src"}}\n\n'
+            f'[tool.setuptools.packages.find]\nwhere = ["src"]\n'
+            f'include = ["{package}*"]\n'
         ),
         "README.md": f"# {name}\n\nAiglade 生成的项目。\n",
-        "src/__init__.py": "",
         f"src/{package}/__init__.py": "",
         f"src/{package}/__main__.py": (
             'def main() -> None:\n    print("hello, %s")\n\n\n'
@@ -78,12 +84,15 @@ def create_project(
     """在 root/name 下生成项目，返回项目目录。"""
     if stack not in _TEMPLATES:
         raise ValueError(f"unknown stack: {stack} (choose {', '.join(STACKS)})")
-    if not _NAME_RE.fullmatch(name):
+    if not _NAME_RE.fullmatch(name) or name.lower() in _RESERVED:
         raise ValueError(
-            "invalid project name: use letters, digits, '-' or '_'",
+            "invalid project name: use letters, digits, '-' or '_'; "
+            "reserved device names are not allowed",
         )
 
     target = Path(root) / name
+    if target.is_file():
+        raise ValueError(f"target is a file: {target}")
     if target.exists() and any(target.iterdir()):
         if not force:
             raise FileExistsError(f"directory not empty: {target}")

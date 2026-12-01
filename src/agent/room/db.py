@@ -223,6 +223,13 @@ async def create_task(
 ) -> Task:
     status = TaskStatus.ASSIGNED if assigned_role_id else TaskStatus.PENDING
     async with pool.acquire() as conn:
+        room_status = await conn.fetchval(
+            "SELECT status FROM rooms WHERE id = $1", room_id,
+        )
+        if room_status is None:
+            raise ValueError(f"room {room_id} not found")
+        if room_status != "active":
+            raise ValueError(f"room {room_id} is {room_status}")
         row = await conn.fetchrow(
             f"""
             INSERT INTO tasks

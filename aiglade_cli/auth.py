@@ -29,8 +29,11 @@ def save_key(key: str) -> str:
         raise ValueError("key is empty")
     kr = _keyring()
     if kr is not None:
-        kr.set_password(SERVICE, ACCOUNT, key)
-        return "os-keyring"
+        try:
+            kr.set_password(SERVICE, ACCOUNT, key)
+            return "os-keyring"
+        except Exception:
+            pass  # 无可用后端时回退到文件
     path = _cred_file()
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps({"gateway_key": key}), encoding="utf-8")
@@ -44,9 +47,12 @@ def save_key(key: str) -> str:
 def load_key() -> str:
     kr = _keyring()
     if kr is not None:
-        value = kr.get_password(SERVICE, ACCOUNT)
-        if value:
-            return value
+        try:
+            value = kr.get_password(SERVICE, ACCOUNT)
+            if value:
+                return value
+        except Exception:
+            pass
     path = _cred_file()
     if not path.exists():
         return ""
@@ -63,7 +69,7 @@ def clear_key() -> None:
         try:
             kr.delete_password(SERVICE, ACCOUNT)
         except Exception:
-            pass
+            pass  # 后端不可用时只清文件
     try:
         _cred_file().unlink()
     except OSError:

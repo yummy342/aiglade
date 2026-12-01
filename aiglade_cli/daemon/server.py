@@ -10,7 +10,7 @@ import hmac
 import json
 import os
 import secrets
-import subprocess
+import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -19,6 +19,7 @@ from urllib.parse import urlparse
 
 from .. import __version__
 from ..auth import load_key
+from src.providers.http import curl_post_json
 
 DEFAULT_PORT = 17600
 DEFAULT_GATEWAY = "https://alli.website/v1"
@@ -26,15 +27,12 @@ DEFAULT_MODEL = "fm-v1-pro"
 DEFAULT_FREE_RUNS = 3
 DEFAULT_TOPUP_URL = "https://alli.website/console/"
 DEFAULT_RUN_TTL = 7200
+DEFAULT_RUN_CALLS = 40
 MAX_BODY = 500_000
 
 
 def _default_key() -> str:
-    return (
-        os.environ.get("FREEMODEL_KEY")
-        or os.environ.get("OPENAI_API_KEY")
-        or load_key()
-    )
+    return os.environ.get("FREEMODEL_KEY") or load_key()
 
 
 def _usage_path() -> Path:
@@ -43,9 +41,10 @@ def _usage_path() -> Path:
 
 def _read_usage(path: Path) -> dict:
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
+        data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
+    return data if isinstance(data, dict) else {}
 
 
 def _bump_free_run(path: Path) -> int:
@@ -74,31 +73,34 @@ def _origin_allowed(origin: str) -> bool:
 
 
 def _chat(gateway: str, key: str, payload: dict, timeout: int = 60) -> dict:
-    body = json.dumps(payload, ensure_ascii=False)
-    cmd = [
-        "curl", "-sS", "--max-time", str(timeout), "-X", "POST",
-        "-H", f"Authorization: Bearer {key}",
-        "-H", "Content-Type: application/json",
-        "--data-binary", "@-",
+    result = curl_post_json(
         f"{gateway.rstrip('/')}/chat/completions",
-    ]
-    result = subprocess.run(
-        cmd, input=body, capture_output=True, text=True,
-        encoding="utf-8", errors="replace", timeout=timeout + 10,
+        {
+            "Authorization": f"Bearer {key}",
+            "Content-Type": "application/json",
+        },
+        payload,
+        timeout=timeout,
     )
+    if result is None:
+        return {"error": {"message": "curl unavailable or timed out"}}
     if result.returncode != 0:
         detail = (result.stderr or "").strip()[:300]
         return {"error": {
             "message": f"curl exit {result.returncode}: {detail}",
         }}
     try:
-        return json.loads(result.stdout)
+        data = json.loads(result.stdout or "")
     except json.JSONDecodeError:
         return {"error": {"message": "gateway returned non-JSON"}}
+    if not isinstance(data, dict):
+        return {"error": {"message": "gateway returned non-object"}}
+    return data
 
 
 class DaemonHandler(BaseHTTPRequestHandler):
     server_version = f"AigladeDaemon/{__version__}"
+    timeout = 15
 
     def log_message(self, *_args):
         pass
@@ -130,9 +132,10 @@ class DaemonHandler(BaseHTTPRequestHandler):
         if not raw:
             return None
         try:
-            return json.loads(raw.decode("utf-8"))
+            data = json.loads(raw.decode("utf-8"))
         except (UnicodeDecodeError, json.JSONDecodeError):
             return None
+        return data if isinstance(data, dict) else None
 
     def _authorized(self) -> bool:
         token = getattr(self.server, "token", None)
@@ -141,7 +144,9 @@ class DaemonHandler(BaseHTTPRequestHandler):
         header = self.headers.get("Authorization", "")
         if not header.startswith("Bearer "):
             return False
-        return hmac.compare_digest(header[7:].strip(), token)
+        return hmac.compare_digest(
+            header[7:].strip().encode("utf-8"), token.encode("utf-8"),
+        )
 
     def do_OPTIONS(self):
         self.send_response(204)
@@ -171,6 +176,12 @@ class DaemonHandler(BaseHTTPRequestHandler):
         if length > MAX_BODY:
             self._json({"error": "body too large"}, 413)
             return
+        ctype = self.headers.get("Content-Type", "").split(";")[0].strip().lower()
+        if ctype != "application/json":
+            self._json(
+                {"error": "content-type must be application/json"}, 415,
+            )
+            return
 
         path = urlparse(self.path).path
         if path == "/api/pair":
@@ -185,18 +196,36 @@ class DaemonHandler(BaseHTTPRequestHandler):
         self._json({"error": "not found"}, 404)
 
     def _pair(self):
+        server = self.server
+        now = time.time()
+        if now < getattr(server, "pair_locked_until", 0):
+            self._json({"error": "too many attempts, retry later"}, 429)
+            return
         data = self._body()
         if not data:
             self._json({"error": "invalid JSON"}, 400)
             return
         code = str(data.get("code", "")).strip()
-        expected = getattr(self.server, "pair_code", "")
-        if not expected or not code or not hmac.compare_digest(code, expected):
+        expected = getattr(server, "pair_code", "")
+        matches = bool(expected) and bool(code) and hmac.compare_digest(
+            code.encode("utf-8"), expected.encode("utf-8"),
+        )
+        if not matches:
+            attempts = int(getattr(server, "pair_attempts", 0)) + 1
+            server.pair_attempts = attempts
+            if attempts >= int(getattr(server, "pair_max_attempts", 10)):
+                server.pair_attempts = 0
+                server.pair_locked_until = now + float(
+                    getattr(server, "pair_lock_seconds", 60),
+                )
+            time.sleep(0.25)
             self._json({"error": "invalid pairing code"}, 403)
             return
         token = secrets.token_urlsafe(32)
-        self.server.token = token
-        self.server.pair_code = ""  # 一次性
+        server.token = token
+        server.pair_code = ""  # 一次性
+        server.pair_attempts = 0
+        server.pair_locked_until = 0.0
         self._json({"ok": True, "token": token})
 
     def _persona_begin(self):
@@ -211,29 +240,37 @@ class DaemonHandler(BaseHTTPRequestHandler):
         trial_key = getattr(server, "trial_key", "")
         free_runs = int(getattr(server, "free_runs", DEFAULT_FREE_RUNS))
         usage_path = getattr(server, "usage_path", _usage_path())
-        used = int(_read_usage(usage_path).get("free_runs_used", 0))
-        if trial_key and used < free_runs:
+        lock = getattr(server, "usage_lock", None) or threading.Lock()
+        with lock:
+            used = int(_read_usage(usage_path).get("free_runs_used", 0))
+            if not (trial_key and used < free_runs):
+                self._json({
+                    "ok": False,
+                    "error": "free quota exhausted",
+                    "action": "topup",
+                    "url": getattr(
+                        server, "topup_url", DEFAULT_TOPUP_URL,
+                    ),
+                }, 402)
+                return
             used = _bump_free_run(usage_path)
             now = time.time()
             runs = getattr(server, "runs", {})
-            for key, started in list(runs.items()):
-                if now - started > DEFAULT_RUN_TTL:
+            for key, entry in list(runs.items()):
+                started = entry.get("started") if isinstance(entry, dict) else entry
+                if not started or now - started > DEFAULT_RUN_TTL:
                     runs.pop(key, None)
             run_id = secrets.token_urlsafe(16)
-            runs[run_id] = now
-            self._json({
-                "ok": True,
-                "mode": "trial",
-                "run_id": run_id,
-                "free_remaining": max(0, free_runs - used),
-            })
-            return
+            runs[run_id] = {
+                "started": now,
+                "remaining": DEFAULT_RUN_CALLS,
+            }
         self._json({
-            "ok": False,
-            "error": "free quota exhausted",
-            "action": "topup",
-            "url": getattr(server, "topup_url", DEFAULT_TOPUP_URL),
-        }, 402)
+            "ok": True,
+            "mode": "trial",
+            "run_id": run_id,
+            "free_remaining": max(0, free_runs - used),
+        })
 
     def _chat_route(self):
         if not self._authorized():
@@ -271,8 +308,17 @@ class DaemonHandler(BaseHTTPRequestHandler):
         if not key:
             run_id = self.headers.get("X-Aiglade-Run", "")
             runs = getattr(self.server, "runs", {})
-            started = runs.get(run_id) if run_id else None
-            if started is None or time.time() - started > DEFAULT_RUN_TTL:
+            entry = runs.get(run_id) if run_id else None
+            now = time.time()
+            if not isinstance(entry, dict):
+                entry = None
+            elif now - entry.get("started", 0) > DEFAULT_RUN_TTL:
+                entry = None
+            elif entry.get("remaining", 0) <= 0:
+                entry = None
+            else:
+                entry["remaining"] -= 1
+            if entry is None:
                 self._json({
                     "error": "free quota exhausted or not logged in",
                     "action": "topup",
@@ -346,7 +392,11 @@ def create_server(
     free_runs: int = DEFAULT_FREE_RUNS,
     usage_path: Path | None = None,
     topup_url: str | None = None,
+    pair_max_attempts: int = 10,
+    pair_lock_seconds: float = 60.0,
 ) -> tuple[ThreadingHTTPServer, str]:
+    if host not in {"127.0.0.1", "localhost", "::1"}:
+        raise ValueError("daemon must bind to loopback (127.0.0.1)")
     server = ThreadingHTTPServer((host, port), DaemonHandler)
     server.gateway = gateway or os.environ.get(
         "AIGLADE_GATEWAY", DEFAULT_GATEWAY,
@@ -359,6 +409,11 @@ def create_server(
         "AIGLADE_TOPUP_URL", DEFAULT_TOPUP_URL,
     )
     server.runs = {}
+    server.usage_lock = threading.Lock()
     server.token = ""
     server.pair_code = pair_code or f"{secrets.randbelow(10**6):06d}"
+    server.pair_attempts = 0
+    server.pair_locked_until = 0.0
+    server.pair_max_attempts = pair_max_attempts
+    server.pair_lock_seconds = pair_lock_seconds
     return server, server.pair_code

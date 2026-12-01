@@ -44,9 +44,27 @@ def test_chat_raises_on_error(monkeypatch):
 
 
 def test_chat_missing_key(monkeypatch):
+    import aiglade_cli.auth as auth
+
     for name in ("MC_UNIFIED_KEY", "FREEMODEL_KEY", "FM_GATEWAY",
                  "OPENAI_API_KEY"):
         monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(auth, "load_key", lambda: "")
     monkeypatch.setattr(settings, "freemodel_key", "")
     with pytest.raises(RuntimeError, match="API key missing"):
+        fm.chat([Message.user("hi")], settings)
+
+
+def test_chat_maps_legacy_error(monkeypatch):
+    monkeypatch.setattr(
+        fm, "_call_freemodel_api",
+        lambda *args: {"code": 401, "message": "bad key"},
+    )
+    with pytest.raises(RuntimeError, match="code=401"):
+        fm.chat([Message.user("hi")], settings)
+
+
+def test_chat_requires_choices(monkeypatch):
+    monkeypatch.setattr(fm, "_call_freemodel_api", lambda *args: {})
+    with pytest.raises(RuntimeError, match="choices"):
         fm.chat([Message.user("hi")], settings)

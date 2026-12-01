@@ -84,6 +84,10 @@ class RoomNotFound(RoomError):
     """room_id 不存在。"""
 
 
+class RoomClosed(RoomError):
+    """Room 已关闭，不能继续写入。"""
+
+
 class _BudgetBreach(Exception):
     """内部信号：预算耗尽，需回滚后独立提交关闭动作。"""
 
@@ -133,6 +137,8 @@ async def emit(
                 )
                 if not room:
                     raise RoomNotFound(f"Room {room_id} not found")
+                if room["status"] != "active":
+                    raise RoomClosed(f"Room {room_id} is {room['status']}")
 
                 used = await conn.fetchval(
                     "SELECT COALESCE(SUM(token_used), 0) FROM room_messages WHERE room_id = $1",
@@ -147,15 +153,17 @@ async def emit(
 
                 # 80% 警告：发 SYSTEM 消息（不阻塞）
                 if projected >= budget * 0.8 and used < budget * 0.8:
-                    await conn.execute(
+                    warn_seq = await conn.fetchval(
                         """
                         INSERT INTO room_messages
                           (room_id, from_role_id, kind, content)
                         VALUES ($1, $2, 'system', $3)
+                        RETURNING seq
                         """,
                         room_id, from_role.id,
                         f"Token usage at {projected}/{budget} (80% threshold)",
                     )
+                    await broker.publish(conn, room_id, warn_seq, "message")
 
                 # 2. 插入主消息（seq 由 PG BIGSERIAL 自动生成）
                 row = await conn.fetchrow(
@@ -284,7 +292,8 @@ async def search_messages(
                    kind, content, instruct, visible_to_role_ids,
                    created_at, token_used, parent_message_id, artifacts
             FROM room_messages
-            WHERE room_id = $1 AND content ILIKE '%' || $2 || '%'
+            WHERE room_id = $1
+              AND position(lower($2) in lower(content)) > 0
             ORDER BY seq DESC
             LIMIT $3
             """,

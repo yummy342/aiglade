@@ -39,7 +39,10 @@ function setQuota(text) {
 }
 
 function showTopup(url) {
-  $('topupLink').href = url || 'https://alli.website/console/';
+  const safe = /^https:\/\//i.test(url || '')
+    ? url
+    : 'https://alli.website/console/';
+  $('topupLink').href = safe;
   $('topup').hidden = false;
 }
 
@@ -50,7 +53,11 @@ function hideTopup() {
 async function beginRun() {
   const resp = await fetch(state.daemon + '/api/persona/begin', {
     method: 'POST',
-    headers: {'Authorization': 'Bearer ' + state.token},
+    headers: {
+      'Authorization': 'Bearer ' + state.token,
+      'Content-Type': 'application/json',
+    },
+    body: '{}',
   });
   const data = await resp.json().catch(() => ({}));
   if (!resp.ok || !data.ok) {
@@ -115,6 +122,16 @@ async function pair() {
   const code = $('pairCode').value.trim();
   if (!code) {
     setStatus('先输入 daemon 打印的配对码', 'err');
+    return;
+  }
+  try {
+    const parsed = new URL(daemon);
+    if (parsed.protocol !== 'http:' ||
+        !['127.0.0.1', 'localhost', '::1'].includes(parsed.hostname)) {
+      throw new Error('daemon 必须是 http://127.0.0.1 或 localhost');
+    }
+  } catch (err) {
+    setStatus('地址无效：' + err.message, 'err');
     return;
   }
   try {
@@ -224,6 +241,12 @@ async function startRecord() {
   try {
     await chrome.scripting.executeScript({
       target: {tabId: tab.id},
+      func: recorderStop,
+    });
+  } catch (e) { /* ignore */ }
+  try {
+    await chrome.scripting.executeScript({
+      target: {tabId: tab.id},
       func: recorderInject,
     });
   } catch (err) {
@@ -243,16 +266,28 @@ async function pollRecorder() {
   const tab = await selectedTab();
   if (!tab) return;
   if (tab.url && tab.url !== state.recUrl && /^https?:/.test(tab.url)) {
-    state.recUrl = tab.url;
-    state.flow.push({action: 'navigate', url: tab.url});
-    state.recBase = 0;
+    let sameDocument = false;
     try {
-      await chrome.scripting.executeScript({
+      const [probe] = await chrome.scripting.executeScript({
         target: {tabId: tab.id},
-        func: recorderInject,
+        func: recorderCollect,
       });
+      sameDocument = !!probe.result;
     } catch (e) {
-      /* 页面还在加载，下次再注入 */
+      /* 页面跳转中 */
+    }
+    state.recUrl = tab.url;
+    if (!sameDocument) {
+      state.flow.push({action: 'navigate', url: tab.url});
+      state.recBase = 0;
+      try {
+        await chrome.scripting.executeScript({
+          target: {tabId: tab.id},
+          func: recorderInject,
+        });
+      } catch (e) {
+        /* 页面还在加载，下次再注入 */
+      }
     }
     renderFlow();
     return;
@@ -263,7 +298,16 @@ async function pollRecorder() {
       func: recorderCollect,
     });
     const rec = result.result;
-    if (!rec) return;
+    if (!rec) {
+      // 注入丢失（导航或页面替换），重试一次
+      try {
+        await chrome.scripting.executeScript({
+          target: {tabId: tab.id},
+          func: recorderInject,
+        });
+      } catch (e) { /* 下次再试 */ }
+      return;
+    }
     if (rec.steps.length > state.recBase) {
       state.flow.push(...rec.steps.slice(state.recBase));
       state.recBase = rec.steps.length;
@@ -291,6 +335,10 @@ async function stopRecord() {
       if (result.result) {
         state.flow.push(...result.result.steps.slice(state.recBase));
       }
+      await chrome.scripting.executeScript({
+        target: {tabId: tab.id},
+        func: recorderStop,
+      });
     } catch (e) {
       /* ignore */
     }
@@ -313,7 +361,6 @@ function dedupeFlow(flow) {
       out[out.length - 1] = step;
       continue;
     }
-    if (step.action === 'type' && !step.value) continue;
     out.push(step);
   }
   return out;
@@ -345,6 +392,25 @@ async function waitLoad(tabId, timeout = 8000) {
   }
 }
 
+async function waitAfterAction(tabId, beforeUrl, timeout = 8000) {
+  const start = Date.now();
+  let sawLoading = false;
+  while (Date.now() - start < timeout) {
+    let tab;
+    try {
+      tab = await chrome.tabs.get(tabId);
+    } catch (e) {
+      return;
+    }
+    if (tab.status === 'loading') sawLoading = true;
+    if (tab.status === 'complete' &&
+        (sawLoading || tab.url !== beforeUrl || Date.now() - start > 1500)) {
+      return;
+    }
+    await sleep(150);
+  }
+}
+
 async function capture(windowId) {
   try {
     return await chrome.tabs.captureVisibleTab(windowId, {
@@ -368,14 +434,6 @@ async function start(tab) {
   if (mode === 'replay' && !state.flow.length) {
     throw new Error('先录制一段流程');
   }
-  const origin = new URL(tab.url).origin;
-  const allowed = await chrome.permissions.contains({origins: [origin + '/*']});
-  if (!allowed) throw new Error('先点「授权当前站点」');
-
-  state.runId = '';
-  await beginRun();
-
-  const maxSteps = Math.max(1, Math.min(Number($('maxSteps').value) || 10, 30));
   state.running = true;
   state.stop = false;
   state.steps = [];
@@ -386,6 +444,18 @@ async function start(tab) {
   render();
 
   try {
+    const origin = new URL(tab.url).origin;
+    const allowed = await chrome.permissions.contains({
+      origins: [origin + '/*'],
+    });
+    if (!allowed) throw new Error('先点「授权当前站点」');
+
+    state.runId = '';
+    await beginRun();
+
+    const maxSteps = Math.max(
+      1, Math.min(Number($('maxSteps').value) || 10, 30),
+    );
     if (mode === 'replay') {
       await replayLoop(tab, persona, goal, maxSteps);
     } else {
@@ -407,7 +477,9 @@ async function start(tab) {
 }
 
 async function autoLoop(tab, persona, goal, maxSteps) {
+  let errors = 0;
   for (let i = 0; i < maxSteps && !state.stop; i += 1) {
+    try {
     setStatus(`第 ${i + 1} 步：读取页面…`);
     const page = await snapshot(tab.id);
     setStatus(`第 ${i + 1} 步：模型决策…`);
@@ -435,6 +507,23 @@ async function autoLoop(tab, persona, goal, maxSteps) {
       render();
       break;
     }
+    if (action.action === 'click' || action.action === 'type') {
+      const info = page.elements.find((el) => el.idx === action.index);
+      if (!info) {
+        state.steps.push({
+          n: i + 1,
+          page: {url: page.url, title: page.title},
+          action: {action: 'error', reason: '模型给出的 index 不在页面元素里'},
+          result: {ok: false, reason: 'invalid index'},
+          shot: '',
+        });
+        render();
+        errors += 1;
+        if (errors >= 2) break;
+        continue;
+      }
+      if (info.sensitive) action.sensitive = true;
+    }
     if (action.action === 'done') {
       state.steps.push({
         n: i + 1,
@@ -448,8 +537,7 @@ async function autoLoop(tab, persona, goal, maxSteps) {
     }
     setStatus(`第 ${i + 1} 步：${action.action} #${action.index ?? ''}`);
     const result = await act(tab.id, action);
-    await sleep(700);
-    await waitLoad(tab.id);
+    await waitAfterAction(tab.id, page.url);
     const shot = await capture(tab.windowId);
     state.steps.push({
       n: i + 1,
@@ -458,82 +546,132 @@ async function autoLoop(tab, persona, goal, maxSteps) {
       result,
       shot,
     });
+    errors = 0;
     render();
+    } catch (err) {
+      errors += 1;
+      state.steps.push({
+        n: i + 1,
+        page: {url: '', title: ''},
+        action: {action: 'error', reason: err.message},
+        result: {ok: false, reason: err.message},
+        shot: '',
+      });
+      render();
+      if (errors >= 2) break;
+      await sleep(500);
+    }
   }
 }
 
 async function replayLoop(tab, persona, goal, maxSteps) {
-  const flow = state.flow
-    .filter((s) => s.action === 'click' || s.action === 'type')
-    .slice(0, maxSteps);
+  const flow = state.flow.slice(0, maxSteps);
+  let errors = 0;
   for (let i = 0; i < flow.length && !state.stop; i += 1) {
     const step = flow[i];
-    setStatus(`回放 ${i + 1}/${flow.length}：${step.action}`);
-    const page = await snapshot(tab.id);
-    const messages = PersonaCore.buildReplayMessages(
-      persona, goal, step, page, state.steps,
-    );
-    let content = await chat(messages);
-    let action = PersonaCore.parseReplayAction(content);
-    if (!action) {
-      content = await chat([
-        ...messages,
-        {role: 'user', content: '上一条不是合法 JSON。只输出一个对象。'},
-      ]);
-      action = PersonaCore.parseReplayAction(content);
-    }
-    if (!action) {
-      state.steps.push({
-        n: i + 1,
-        page: {url: page.url, title: page.title},
-        action: {action: 'error', reason: '模型输出不是合法 JSON'},
-        result: {ok: false, reason: content.slice(0, 300)},
-        shot: '',
-      });
-      render();
-      break;
-    }
-    if (action.action === 'stop') {
+    try {
+      if (step.action === 'navigate') {
+        try {
+          const current = await chrome.tabs.get(tab.id);
+          if (step.url && current.url !== step.url) {
+            await chrome.tabs.update(tab.id, {url: step.url});
+            await waitLoad(tab.id);
+          }
+        } catch (e) { /* ignore */ }
+        state.steps.push({
+          n: i + 1,
+          page: {url: step.url, title: ''},
+          action: {action: 'navigate', reason: '打开录制页面'},
+          result: {ok: true},
+          shot: '',
+        });
+        render();
+        continue;
+      }
+      if (step.action !== 'click' && step.action !== 'type') continue;
+
+      setStatus(`回放 ${i + 1}/${flow.length}：${step.action}`);
+      const page = await snapshot(tab.id);
+      const messages = PersonaCore.buildReplayMessages(
+        persona, goal, step, page, state.steps,
+      );
+      let content = await chat(messages);
+      let action = PersonaCore.parseReplayAction(content);
+      if (!action) {
+        content = await chat([
+          ...messages,
+          {role: 'user', content: '上一条不是合法 JSON。只输出一个对象。'},
+        ]);
+        action = PersonaCore.parseReplayAction(content);
+      }
+      if (!action) {
+        state.steps.push({
+          n: i + 1,
+          page: {url: page.url, title: page.title},
+          action: {action: 'error', reason: '模型输出不是合法 JSON'},
+          result: {ok: false, reason: content.slice(0, 300)},
+          shot: '',
+        });
+        render();
+        errors += 1;
+        if (errors >= 2) break;
+        continue;
+      }
+      if (action.action === 'stop') {
+        state.steps.push({
+          n: i + 1,
+          page: {url: page.url, title: page.title},
+          action: {
+            action: 'done', reason: action.reason, issue: action.issue,
+          },
+          result: {ok: true},
+          shot: await capture(tab.windowId),
+        });
+        render();
+        break;
+      }
+      if (action.action === 'skip') {
+        state.steps.push({
+          n: i + 1,
+          page: {url: page.url, title: page.title},
+          action: {
+            action: 'skip', reason: action.reason, issue: action.issue,
+          },
+          result: {ok: true},
+          shot: '',
+        });
+        render();
+        continue;
+      }
+      const text = action.text != null ? action.text : (step.value || '');
+      const sensitive = !!(step.desc && step.desc.type === 'password');
+      const result = await replayStep(tab.id, step, text);
+      await waitAfterAction(tab.id, page.url);
       state.steps.push({
         n: i + 1,
         page: {url: page.url, title: page.title},
         action: {
-          action: 'done', reason: action.reason, issue: action.issue,
+          action: step.action, text, sensitive,
+          reason: action.reason, issue: action.issue,
         },
-        result: {ok: true},
+        result,
         shot: await capture(tab.windowId),
       });
+      errors = 0;
       render();
-      break;
-    }
-    if (action.action === 'skip') {
+    } catch (err) {
+      errors += 1;
       state.steps.push({
         n: i + 1,
-        page: {url: page.url, title: page.title},
-        action: {
-          action: 'skip', reason: action.reason, issue: action.issue,
-        },
-        result: {ok: true},
+        page: {url: '', title: ''},
+        action: {action: 'error', reason: err.message},
+        result: {ok: false, reason: err.message},
         shot: '',
       });
       render();
-      continue;
+      if (errors >= 2) break;
+      await sleep(500);
     }
-    const text = action.text || step.value || '';
-    const result = await replayStep(tab.id, step, text);
-    await sleep(700);
-    await waitLoad(tab.id);
-    state.steps.push({
-      n: i + 1,
-      page: {url: page.url, title: page.title},
-      action: {
-        action: step.action, text,
-        reason: action.reason, issue: action.issue,
-      },
-      result,
-      shot: await capture(tab.windowId),
-    });
-    render();
   }
 }
 
@@ -548,7 +686,7 @@ function render() {
     const head = document.createElement('div');
     head.textContent = `#${step.n} ${a.action}` +
       (a.index != null ? ` #${a.index}` : '') +
-      (a.text ? ` "${a.text}"` : '') +
+      (a.text ? ` "${a.sensitive ? '(已隐藏)' : a.text}"` : '') +
       (step.result && step.result.reason ? ` — ${step.result.reason}` : '');
     const meta = document.createElement('div');
     meta.className = 'meta';
@@ -609,7 +747,8 @@ function exportReport() {
     lines.push(
       `${step.n}. ${a.action}` +
       (a.index != null ? ` #${a.index}` : '') +
-      (a.text ? ` text="${a.text}"` : '') +
+      (a.sensitive ? ' text="(已隐藏)"'
+        : (a.text ? ` text="${a.text}"` : '')) +
       (a.reason ? ` — ${a.reason}` : ''),
     );
     if (a.issue) lines.push(`   - 问题：${a.issue}`);
@@ -642,8 +781,14 @@ function pageSnapshot() {
     if (el.disabled) continue;
     const style = getComputedStyle(el);
     if (style.display === 'none' || style.visibility === 'hidden') continue;
-    const text = (el.innerText || el.value || el.getAttribute('aria-label') ||
-      el.getAttribute('placeholder') || '').trim().replace(/\s+/g, ' ').slice(0, 80);
+    const type = (el.type || '').toLowerCase();
+    const autocomplete = (el.getAttribute('autocomplete') || '').toLowerCase();
+    if (type === 'hidden') continue;
+    const sensitive = type === 'password' || autocomplete.startsWith('cc-');
+    const raw = el.innerText || (sensitive ? '' : el.value) ||
+      el.getAttribute('aria-label') || el.getAttribute('placeholder') || '';
+    const text = raw.trim().replace(/\s+/g, ' ').slice(0, 80) ||
+      (sensitive ? '(敏感输入框)' : '');
     if (!text && el.tagName === 'A') continue;
     el.setAttribute('data-aiglade-idx', String(idx));
     elements.push({
@@ -651,6 +796,7 @@ function pageSnapshot() {
       tag: el.tagName.toLowerCase(),
       type: el.type || '',
       text,
+      sensitive,
       placeholder: el.placeholder || '',
       href: el.tagName === 'A' ? (el.href || '').slice(0, 120) : '',
     });
@@ -720,13 +866,14 @@ function pageReplay(step, text) {
     const nodes = Array.from(document.querySelectorAll(
       'a,button,input,textarea,select,[role=button],[role=link]',
     ));
-    el = nodes.find((node) => {
+    const matches = nodes.filter((node) => {
       const value = (node.innerText || node.value ||
         node.getAttribute('aria-label') || node.placeholder || '')
         .trim().replace(/\s+/g, ' ').slice(0, 80);
       return value === desc.text &&
         node.tagName.toLowerCase() === desc.tag;
-    }) || null;
+    });
+    if (matches.length === 1) el = matches[0];
   }
   if (!el) return {ok: false, reason: 'element not found'};
   el.scrollIntoView({block: 'center'});
@@ -781,13 +928,18 @@ function recorderInject() {
   }
 
   function describe(el) {
-    const text = (el.innerText || el.value || el.getAttribute('aria-label') ||
-      el.placeholder || '').trim().replace(/\s+/g, ' ').slice(0, 80);
+    const type = (el.type || '').toLowerCase();
+    const sensitive = type === 'password' ||
+      (el.getAttribute('autocomplete') || '').toLowerCase().startsWith('cc-');
+    const text = (el.innerText || (sensitive ? '' : el.value) ||
+      el.getAttribute('aria-label') || el.placeholder || '')
+      .trim().replace(/\s+/g, ' ').slice(0, 80);
     return {
       tag: el.tagName.toLowerCase(),
       id: el.id || '',
       name: el.getAttribute('name') || '',
       type: el.type || '',
+      sensitive,
       placeholder: el.placeholder || '',
       ariaLabel: el.getAttribute('aria-label') || '',
       text,
@@ -795,25 +947,45 @@ function recorderInject() {
     };
   }
 
-  document.addEventListener('click', (event) => {
+  const onClick = (event) => {
     if (!rec.active) return;
     const el = event.target.closest(selector);
     if (!el) return;
     rec.steps.push({action: 'click', desc: describe(el), ts: Date.now()});
-  }, true);
+  };
 
   const onValue = (event) => {
     if (!rec.active) return;
     const el = event.target;
     if (!el || !['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName)) return;
+    const isPassword = (el.type || '').toLowerCase() === 'password';
     rec.steps.push({
-      action: 'type', desc: describe(el), value: String(el.value || ''),
+      action: 'type', desc: describe(el),
+      value: isPassword ? '' : String(el.value || ''),
       ts: Date.now(),
     });
   };
+
+  rec.handlers = {click: onClick, value: onValue};
+  document.addEventListener('click', onClick, true);
   document.addEventListener('change', onValue, true);
   document.addEventListener('blur', onValue, true);
   return 'ok';
+}
+
+function recorderStop() {
+  const rec = window.__aigladeRec;
+  if (!rec) return 0;
+  rec.active = false;
+  const handlers = rec.handlers || {};
+  try {
+    document.removeEventListener('click', handlers.click, true);
+    document.removeEventListener('change', handlers.value, true);
+    document.removeEventListener('blur', handlers.value, true);
+  } catch (e) { /* ignore */ }
+  const count = rec.steps.length;
+  window.__aigladeRec = null;
+  return count;
 }
 
 function recorderCollect() {

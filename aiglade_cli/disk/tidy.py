@@ -7,6 +7,7 @@ import json
 import os
 import shutil
 import time
+import uuid
 from pathlib import Path
 
 TRASH_DIR = ".aiglade_trash"
@@ -105,15 +106,15 @@ def apply_candidates(
     candidates: list[dict],
 ) -> dict:
     """移动到 root/.aiglade_trash/<timestamp>/，写 manifest。"""
-    root = Path(root)
-    stamp = time.strftime("%Y%m%d-%H%M%S")
+    root = Path(root).resolve()
+    stamp = time.strftime("%Y%m%d-%H%M%S") + "-" + uuid.uuid4().hex[:6]
     trash = root / TRASH_DIR / stamp
     trash.mkdir(parents=True, exist_ok=True)
 
     moved = []
     errors = []
     for item in candidates:
-        src = Path(item["path"])
+        src = Path(item["path"]).resolve()
         try:
             rel = src.relative_to(root)
         except ValueError:
@@ -125,7 +126,7 @@ def apply_candidates(
             shutil.move(str(src), str(dest))
             moved.append({
                 "original": str(src),
-                "trashed": str(dest),
+                "trashed": str(dest.resolve()),
                 "size": item["size"],
                 "category": item["category"],
             })
@@ -150,11 +151,23 @@ def apply_candidates(
 def restore(manifest_path: Path) -> dict:
     """按 manifest 把文件移回原位；原位置已有文件则跳过。"""
     manifest = json.loads(Path(manifest_path).read_text(encoding="utf-8"))
+    if not isinstance(manifest, dict):
+        raise ValueError("invalid manifest")
+    root = Path(manifest.get("root") or "").resolve()
     restored = []
     skipped = []
     for item in manifest.get("moved", []):
-        src = Path(item["trashed"])
-        dest = Path(item["original"])
+        try:
+            src = Path(item["trashed"]).resolve()
+            dest = Path(item["original"]).resolve()
+        except (KeyError, TypeError) as exc:
+            skipped.append({"path": str(item), "reason": str(exc)})
+            continue
+        try:
+            dest.relative_to(root)
+        except ValueError:
+            skipped.append({"path": str(dest), "reason": "outside root"})
+            continue
         if not src.exists():
             skipped.append({"path": str(src), "reason": "missing"})
             continue

@@ -95,7 +95,7 @@ def test_persona_stub(capsys):
         "--persona", "急躁的用户",
     ])
     assert code == 2
-    assert "M3" in capsys.readouterr().err
+    assert "扩展" in capsys.readouterr().err
 
 
 def test_auth_roundtrip(tmp_path, monkeypatch):

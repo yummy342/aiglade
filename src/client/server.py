@@ -45,6 +45,18 @@ def _is_local_origin(origin: str) -> bool:
     return host in _LOOPBACK_HOSTS
 
 
+def _is_local_host(header: str) -> bool:
+    """Host 必须是回环，防止 DNS rebinding。"""
+    if not header:
+        return True
+    host = header.strip()
+    if host.startswith("["):
+        host = host[1:host.find("]")] if "]" in host else host
+    else:
+        host = host.split(":", 1)[0]
+    return host in _LOOPBACK_HOSTS
+
+
 # ── 全局状态 ──────────────────────────────────────
 runtime = None
 channel = None
@@ -111,6 +123,8 @@ class ClientHandler(BaseHTTPRequestHandler):
         return False
 
     def do_GET(self):
+        if not _is_local_host(self.headers.get("Host", "")):
+            return self._send_json({"error": "host not allowed"}, 403)
         path = urlparse(self.path).path
         if not self._check_room_token(path):
             return
@@ -227,6 +241,8 @@ class ClientHandler(BaseHTTPRequestHandler):
             self.send_error(404)
 
     def do_POST(self):
+        if not _is_local_host(self.headers.get("Host", "")):
+            return self._send_json({"error": "host not allowed"}, 403)
         path = urlparse(self.path).path
         origin = self.headers.get("Origin")
         if origin and not _is_local_origin(origin):
@@ -390,6 +406,8 @@ class ClientHandler(BaseHTTPRequestHandler):
             self._send_json({"error": "not found"}, 404)
 
     def do_OPTIONS(self):
+        if not _is_local_host(self.headers.get("Host", "")):
+            return self._send_json({"error": "host not allowed"}, 403)
         origin = self.headers.get("Origin")
         self.send_response(200)
         if origin and _is_local_origin(origin):
@@ -568,11 +586,15 @@ async def _handle_emit(self, room_id, data):
                 rid,
             )
         target_ids = [r["id"] for r in target_rows]
-    msg = await _emit(
-        pool, rid, human_role, kind, content,
-        to_role_ids=target_ids,
-        token_used=data.get("token_used", 0),
-    )
+    from src.agent.room.message_bus import RoomClosed, RoomNotFound
+    try:
+        msg = await _emit(
+            pool, rid, human_role, kind, content,
+            to_role_ids=target_ids,
+            token_used=data.get("token_used", 0),
+        )
+    except (RoomClosed, RoomNotFound) as exc:
+        return self._send_json({"error": str(exc)}, 400)
     self._send_json({"ok": True, "message": _msg_to_dict(msg)})
 
 
@@ -640,10 +662,13 @@ async def _handle_create_task(self, room_id, data):
     if not role_row:
         return self._send_json({"error": "role not found in room"}, 400)
 
-    task = await room_db.create_task(
-        pool, rid, title, data.get("description") or "",
-        assigned_role_id=role_id, depends_on=depends_on,
-    )
+    try:
+        task = await room_db.create_task(
+            pool, rid, title, data.get("description") or "",
+            assigned_role_id=role_id, depends_on=depends_on,
+        )
+    except ValueError as exc:
+        return self._send_json({"error": str(exc)}, 400)
 
     human_id, human_name = await _resolve_human_role(pool, rid)
     if human_id:

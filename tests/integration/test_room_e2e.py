@@ -369,6 +369,20 @@ async def test_role_cursor_resumes(pool):
 
 
 @pytest.mark.asyncio
+async def test_closed_room_rejects_writes(pool):
+    from src.agent.room.message_bus import RoomClosed
+
+    room = await db.create_room(pool, name="closed-write", goal="test")
+    human = await _make_role(pool, room.id, "human", "yummy")
+    await db.close_room(pool, room.id)
+
+    with pytest.raises(RoomClosed):
+        await emit(pool, room.id, human, MessageKind.USER_TO_CLI, "x")
+    with pytest.raises(ValueError):
+        await db.create_task(pool, room.id, "t")
+
+
+@pytest.mark.asyncio
 async def test_budget_close_room(pool):
     from src.agent.room.message_bus import TokenBudgetExceeded
     room = await db.create_room(pool, name="budget-test", goal="test",

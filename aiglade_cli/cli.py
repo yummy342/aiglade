@@ -71,7 +71,7 @@ def _project(rest: list[str]) -> int:
             target = create_project(
                 Path(args.dir), args.name, args.stack, args.force,
             )
-        except (ValueError, FileExistsError) as exc:
+        except (OSError, ValueError, FileExistsError) as exc:
             print(f"错误: {exc}", file=sys.stderr)
             return 2
         print(f"✓ 已创建 {target}")
@@ -91,6 +91,8 @@ def _disk(rest: list[str]) -> int:
     tidy = sub.add_parser("tidy", help="清理临时文件与缓存")
     tidy.add_argument("path", nargs="?", default=".")
     tidy.add_argument("--apply", action="store_true", help="执行移动")
+    tidy.add_argument("--dry-run", action="store_true",
+                      help="只预览（默认行为）")
     tidy.add_argument("--yes", action="store_true", help="跳过确认")
     tidy.add_argument("--json", action="store_true")
     tidy.add_argument("--categories", default="temp,cache")
@@ -122,6 +124,9 @@ def _disk(rest: list[str]) -> int:
         candidates = find_candidates(root, categories)
         total = sum(item["size"] for item in candidates)
 
+        if args.json and args.apply:
+            print("错误: --json 不能和 --apply 一起用", file=sys.stderr)
+            return 2
         if args.json:
             print(json.dumps({
                 "candidates": candidates,
@@ -152,8 +157,8 @@ def _disk(rest: list[str]) -> int:
                 return 2
 
         result = apply_candidates(root, candidates)
-        print(f"✓ 已移动 {len(result['moved'])} 项，"
-              f"释放 {human_size(result['reclaimed'])}")
+        print(f"✓ 已移动 {len(result['moved'])} 项到隔离区"
+              f"（{human_size(result['reclaimed'])}，未释放磁盘）")
         print(f"  隔离区: {result['trash']}")
         print(f"  恢复:   aiglade disk restore "
               f"\"{result['manifest']}\"")
@@ -166,7 +171,7 @@ def _disk(rest: list[str]) -> int:
     if args.sub == "restore":
         try:
             result = restore(Path(args.manifest))
-        except (OSError, ValueError) as exc:
+        except (OSError, TypeError, ValueError) as exc:
             print(f"错误: {exc}", file=sys.stderr)
             return 2
         print(f"✓ 已恢复 {len(result['restored'])} 项")
@@ -187,7 +192,8 @@ def _test(rest: list[str]) -> int:
 
     if args.sub == "persona":
         print(
-            "拟人测试引擎将在 M3 接入（Chrome/Edge extension + 本机 daemon）。",
+            "拟人测试在 Chrome/Edge 扩展里运行：先 `aiglade serve`，"
+            "再加载 extension/ 并在侧边栏配对。",
             file=sys.stderr,
         )
         return 2
@@ -243,7 +249,7 @@ def _serve(rest: list[str]) -> int:
         server, code = create_server(
             args.host, args.port, pair_code=args.pair_code,
         )
-    except OSError as exc:
+    except (OSError, ValueError) as exc:
         print(f"错误: 无法监听 {args.host}:{args.port} ({exc})",
               file=sys.stderr)
         return 2

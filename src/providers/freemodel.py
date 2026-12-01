@@ -10,7 +10,6 @@ curl 启动 ~0.05s，PowerShell 启动 ~2.8s —— 优先 curl，每轮省 ~2.7
 
 import json
 import os
-import subprocess
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -35,59 +34,29 @@ class AIResponse:
 
 def _get_api_config(settings: Settings) -> tuple[str, str]:
     """获取 API key 和 endpoint。优先级: MC_UNIFIED_KEY > FREEMODEL_KEY > settings > 默认值"""
+    stored = ""
+    try:
+        from aiglade_cli.auth import load_key as _load_key
+        stored = _load_key()
+    except Exception:
+        stored = ""
     key = (
         os.environ.get("MC_UNIFIED_KEY")
         or os.environ.get("FREEMODEL_KEY")
         or os.environ.get("FM_GATEWAY")
-        or os.environ.get("OPENAI_API_KEY")
+        or stored
         or settings.freemodel_key
         or ""
     )
     api = os.environ.get("FREEMODEL_API") or settings.freemodel_api or _DEFAULT_API
+    api = api.rstrip("/")
+    if "model.leyijian.com" in api:
+        api = _DEFAULT_API  # 旧域名已失效
     return key, api
 
 
-def _curl_post(url: str, api_key: str, body_file: str) -> str | None:
-    """curl POST JSON。返回 stdout；curl 不可用或失败返回 None（触发降级）"""
-    result = http.curl_run(
-        [
-            "curl", "-s", "--max-time", "120", "-X", "POST",
-            "-H", f"Authorization: Bearer {api_key}",
-            "-H", "Content-Type: application/json",
-            "--data-binary", f"@{body_file}",
-            url,
-        ],
-        timeout=130,
-    )
-    if result is None or result.returncode != 0 or not result.stdout.strip():
-        return None
-    return result.stdout
-
-
-def _powershell_post(url: str, api_key: str, body_file: str) -> str:
-    """PowerShell 回落路径（~2.8s 启动开销）"""
-    script = f"""
-$body = Get-Content -Path '{body_file.replace(chr(92), '/')}' -Raw
-$headers = @{{'Authorization'='Bearer {api_key}'; 'Content-Type'='application/json'}}
-try {{
-    $resp = Invoke-RestMethod -Uri '{url}' -Method Post -Body $body -Headers $headers -TimeoutSec 120
-    $resp | ConvertTo-Json -Depth 10 -Compress
-}} catch {{
-    Write-Error $_.Exception.Message
-    exit 1
-}}
-"""
-    result = subprocess.run(
-        ["powershell", "-NoProfile", "-Command", script],
-        capture_output=True, encoding="utf-8", timeout=130,
-    )
-    if result.returncode != 0:
-        raise RuntimeError(f"FreeModel API 调用失败: {result.stderr[:500]}")
-    return result.stdout
-
-
 def _call_freemodel_api(endpoint: str, payload: dict, settings: Settings | None = None) -> dict:
-    """调用 FreeModel REST API: curl 优先，PowerShell 回落"""
+    """调用 FreeModel REST API（curl 配置文件，密钥不进 argv）。"""
     if settings is None:
         settings = global_settings
     api_key, api_url = _get_api_config(settings)
@@ -98,20 +67,21 @@ def _call_freemodel_api(endpoint: str, payload: dict, settings: Settings | None 
         )
     url = f"{api_url}/{endpoint}"
 
-    body_json = json.dumps(payload, ensure_ascii=False)
-    import tempfile
-    tmp = tempfile.NamedTemporaryFile(mode="w", suffix=".json", delete=False, encoding="utf-8")
-    tmp.write(body_json)
-    tmp.close()
-
-    try:
-        raw = _curl_post(url, api_key, tmp.name)
-        if raw is None:
-            print("  (curl 不可用，降级 PowerShell)")
-            raw = _powershell_post(url, api_key, tmp.name)
-    finally:
-        os.unlink(tmp.name)
-
+    result = http.curl_post_json(
+        url,
+        {
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": "application/json; charset=utf-8",
+        },
+        payload,
+        timeout=120,
+    )
+    if result is None:
+        raise RuntimeError("curl 不可用或调用超时")
+    if result.returncode != 0:
+        detail = (result.stderr or "").strip()[:300]
+        raise RuntimeError(f"FreeModel curl 失败 ({result.returncode}): {detail}")
+    raw = result.stdout or ""
     try:
         return json.loads(raw)
     except json.JSONDecodeError:
@@ -139,25 +109,40 @@ def chat(
 
     resp = _call_freemodel_api("chat/completions", payload, settings)
 
+    if not isinstance(resp, dict):
+        raise RuntimeError(f"FreeModel 响应格式错误: {str(resp)[:200]}")
+
     if resp.get("error"):
         err = resp["error"]
+        if isinstance(err, dict):
+            detail = f"{err.get('code', '')} {err.get('message', '')}".strip()
+        else:
+            detail = str(err)
+        raise RuntimeError(f"FreeModel API 错误: {detail or 'unknown error'}")
+
+    code = resp.get("code")
+    if code is not None and code != 200:
         raise RuntimeError(
-            f"FreeModel API 错误: {err.get('code', '')} "
-            f"{err.get('message', 'unknown error')}"
+            f"FreeModel API 错误 (code={code}): "
+            f"{resp.get('message') or resp.get('msg') or 'unknown error'}"
         )
 
-    choices = resp.get("choices") or [{}]
+    choices = resp.get("choices")
+    if not isinstance(choices, list) or not choices:
+        raise RuntimeError("FreeModel 响应缺少 choices")
+
     content = (choices[0].get("message") or {}).get("content", "") or ""
 
     # 清理可能的 [Thinking]...[Response] 标记
     if "[Response]" in content:
         content = content.split("[Response]")[-1].strip()
 
+    usage = resp.get("usage")
     return AIResponse(
         content=content,
         model=resp.get("model") or model,
         platform="freemodel",
-        usage=resp.get("usage") or {},
+        usage=usage if isinstance(usage, dict) else {},
     )
 
 

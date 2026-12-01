@@ -135,6 +135,39 @@ def test_pair_and_chat(servers):
     assert _GatewayHandler.seen["body"]["messages"][0]["content"] == "hi"
 
 
+def test_pair_rate_limit(tmp_path):
+    gateway = ThreadingHTTPServer(("127.0.0.1", 0), _GatewayHandler)
+    threading.Thread(target=gateway.serve_forever, daemon=True).start()
+    daemon, _ = create_server(
+        port=0,
+        gateway=f"http://127.0.0.1:{gateway.server_port}",
+        key_getter=lambda: "sk-test",
+        pair_code="777777",
+        pair_max_attempts=2,
+        pair_lock_seconds=30,
+    )
+    threading.Thread(target=daemon.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{daemon.server_port}"
+    try:
+        for _ in range(2):
+            status, _, _ = _http(
+                base + "/api/pair", "POST",
+                {"Content-Type": "application/json"}, {"code": "000000"},
+            )
+            assert status == 403
+        status, _, body = _http(
+            base + "/api/pair", "POST",
+            {"Content-Type": "application/json"}, {"code": "777777"},
+        )
+        assert status == 429
+        assert "retry" in json.loads(body)["error"]
+    finally:
+        daemon.shutdown()
+        daemon.server_close()
+        gateway.shutdown()
+        gateway.server_close()
+
+
 def test_free_quota(tmp_path):
     gateway = ThreadingHTTPServer(("127.0.0.1", 0), _GatewayHandler)
     gthread = threading.Thread(target=gateway.serve_forever, daemon=True)
@@ -165,7 +198,8 @@ def test_free_quota(tmp_path):
         run_ids = []
         for remaining in (2, 1, 0):
             status, _, body = _http(
-                base + "/api/persona/begin", "POST", headers,
+                base + "/api/persona/begin", "POST",
+                {**headers, "Content-Type": "application/json"}, {},
             )
             assert status == 200
             data = json.loads(body)
@@ -174,7 +208,8 @@ def test_free_quota(tmp_path):
             run_ids.append(data["run_id"])
 
         status, _, body = _http(
-            base + "/api/persona/begin", "POST", headers,
+            base + "/api/persona/begin", "POST",
+            {**headers, "Content-Type": "application/json"}, {},
         )
         assert status == 402
         assert json.loads(body)["url"] == "https://topup.test"
