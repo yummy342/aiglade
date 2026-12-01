@@ -72,3 +72,17 @@ pytest tests/test_daemon.py tests/test_cli.py tests/test_extension_persona.py -q
 
 覆盖：3 次试用递减、第 4 次 402、无 run_id 拒绝、有 run_id 放行、
 用户 key 模式、网关 quota 错误映射。
+
+---
+
+## 五、E2E（用户 key 模式）
+
+扩展 + daemon（`FreeModel-账号key`）+ `fm-v1-pro`，本地测试页：
+
+```
+状态：完成
+额度：已登录，使用自己的额度
+步骤：#1 type 邮箱 → #2 click 提交 → #3 done
+```
+
+试用/额度路径由 daemon 单测覆盖（3 次递减、第 4 次 402、run_id 校验）。
