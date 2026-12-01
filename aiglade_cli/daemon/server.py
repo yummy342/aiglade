@@ -47,7 +47,7 @@ def _origin_allowed(origin: str) -> bool:
 def _chat(gateway: str, key: str, payload: dict, timeout: int = 60) -> dict:
     body = json.dumps(payload, ensure_ascii=False)
     cmd = [
-        "curl", "-s", "--max-time", str(timeout), "-X", "POST",
+        "curl", "-sS", "--max-time", str(timeout), "-X", "POST",
         "-H", f"Authorization: Bearer {key}",
         "-H", "Content-Type: application/json",
         "--data-binary", "@-",
@@ -58,7 +58,10 @@ def _chat(gateway: str, key: str, payload: dict, timeout: int = 60) -> dict:
         encoding="utf-8", errors="replace", timeout=timeout + 10,
     )
     if result.returncode != 0:
-        return {"error": {"message": (result.stderr or "")[:300]}}
+        detail = (result.stderr or "").strip()[:300]
+        return {"error": {
+            "message": f"curl exit {result.returncode}: {detail}",
+        }}
     try:
         return json.loads(result.stdout)
     except json.JSONDecodeError:

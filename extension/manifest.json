@@ -1,0 +1,17 @@
+{
+  "manifest_version": 3,
+  "name": "Aiglade 拟人测试",
+  "version": "0.1.0",
+  "description": "选一个人设，让 AI 像真实用户一样操作页面，输出步骤与问题报告。",
+  "permissions": ["sidePanel", "storage", "scripting", "tabs", "activeTab"],
+  "host_permissions": [
+    "http://127.0.0.1:17600/*",
+    "http://localhost:17600/*",
+    "http://127.0.0.1/*",
+    "http://localhost/*"
+  ],
+  "optional_host_permissions": ["http://*/*", "https://*/*"],
+  "background": {"service_worker": "background.js"},
+  "action": {"default_title": "Aiglade 拟人测试"},
+  "side_panel": {"default_path": "sidepanel.html"}
+}

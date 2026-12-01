@@ -1,0 +1,31 @@
+:root{
+  --bg:#0d1117; --card:#161b22; --border:#30363d;
+  --text:#c9d1d9; --muted:#8b949e; --accent:#58a6ff;
+  --ok:#3fb950; --bad:#f85149; --warn:#d29922;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font:13px/1.5 'Segoe UI','Microsoft YaHei',sans-serif;background:var(--bg);color:var(--text);padding:12px;display:flex;flex-direction:column;gap:10px}
+header{display:flex;align-items:center;gap:8px}
+header h1{font-size:15px;color:var(--accent)}
+.pill{margin-left:auto;font-size:11px;padding:2px 8px;border-radius:999px;border:1px solid var(--border);color:var(--muted)}
+.pill.on{color:var(--ok);border-color:var(--ok)}
+.card{background:var(--card);border:1px solid var(--border);border-radius:8px;padding:10px;display:flex;flex-direction:column;gap:8px}
+.card h2{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.5px}
+label{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--muted)}
+input,textarea,select{background:var(--bg);color:var(--text);border:1px solid var(--border);border-radius:5px;padding:7px 9px;font:inherit}
+input:focus,textarea:focus,select:focus{outline:none;border-color:var(--accent)}
+.row{display:flex;gap:8px}
+button{flex:1;padding:8px;border:none;border-radius:5px;background:#21262d;color:var(--text);cursor:pointer;font:inherit}
+button.primary{background:var(--accent);color:#fff}
+button:disabled{opacity:.4;cursor:not-allowed}
+.status{font-size:12px;color:var(--muted);min-height:18px}
+.status.err{color:var(--bad)}
+.status.ok{color:var(--ok)}
+.steps{display:flex;flex-direction:column;gap:6px;max-height:260px;overflow:auto}
+.step{border-left:3px solid var(--border);padding:5px 8px;background:var(--bg);border-radius:4px;font-size:12px}
+.step.ok{border-color:var(--ok)}
+.step.fail{border-color:var(--bad)}
+.step .meta{color:var(--muted);font-size:10px}
+.step .issue{color:var(--warn);font-size:11px;margin-top:2px}
+.shot img{width:100%;border-radius:6px;border:1px solid var(--border)}
+.report{font-size:12px;white-space:pre-wrap;color:var(--text)}

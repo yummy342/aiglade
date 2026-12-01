@@ -48,6 +48,18 @@ aiglade disk tidy . --apply      # 确认后移到 .aiglade_trash，可 restore
 aiglade serve                    # 127.0.0.1:17600，打印一次性配对码
 ```
 
+## 拟人测试扩展
+
+`extension/` 是 Chrome/Edge MV3 扩展：选一个人设，让 AI 像真实用户一样操作页面，
+输出步骤、截图和问题报告。
+
+```bash
+aiglade serve        # 本机 daemon，打印配对码
+```
+
+Chrome/Edge 加载 `extension/` 解压目录，侧边栏里配对即可。详见
+[extension/README.md](extension/README.md)。
+
 ## Room（多 agent 协作室）
 
 所有消息落 PostgreSQL，支持多 CLI / Skill 进程、任务 DAG、浏览器时间线。
