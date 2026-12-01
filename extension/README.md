@@ -29,6 +29,13 @@ aiglade serve              # 127.0.0.1:17600，打印配对码
 
 模型 key 只在本机 daemon，扩展只保存配对 token。
 
+## 额度
+
+- 没有登录 user key 时，daemon 可配 `AIGLADE_TRIAL_KEY` 提供 3 次免费测试
+- 试用次数记在 `~/.aiglade/usage.json`
+- 登录后 `aiglade login` 保存自己的 key，直接用自己的额度
+- 额度不足或 key 失效时，侧边栏显示跳转链接
+
 ## 商店打包
 
 ```bash

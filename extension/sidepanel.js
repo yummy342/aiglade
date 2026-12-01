@@ -9,6 +9,7 @@ const state = {
   stop: false,
   steps: [],
   report: null,
+  runId: '',
 };
 
 function sleep(ms) {
@@ -25,6 +26,38 @@ function setPairStatus() {
   const el = $('pairStatus');
   el.textContent = state.token ? '已配对' : '未配对';
   el.className = 'pill' + (state.token ? ' on' : '');
+}
+
+function setQuota(text) {
+  $('quota').textContent = text || '';
+}
+
+function showTopup(url) {
+  $('topupLink').href = url || 'https://alli.website/console/';
+  $('topup').hidden = false;
+}
+
+function hideTopup() {
+  $('topup').hidden = true;
+}
+
+async function beginRun() {
+  const resp = await fetch(state.daemon + '/api/persona/begin', {
+    method: 'POST',
+    headers: {'Authorization': 'Bearer ' + state.token},
+  });
+  const data = await resp.json().catch(() => ({}));
+  if (!resp.ok || !data.ok) {
+    if (data.url) showTopup(data.url);
+    throw new Error(data.error || ('HTTP ' + resp.status));
+  }
+  hideTopup();
+  state.runId = data.run_id || '';
+  if (data.mode === 'trial') {
+    setQuota('免费测试剩余 ' + data.free_remaining + ' 次');
+  } else {
+    setQuota('已登录，使用自己的额度');
+  }
 }
 
 async function init() {
@@ -113,6 +146,7 @@ async function chat(messages) {
     headers: {
       'Content-Type': 'application/json',
       'Authorization': 'Bearer ' + state.token,
+      ...(state.runId ? {'X-Aiglade-Run': state.runId} : {}),
     },
     body: JSON.stringify({
       messages,
@@ -121,6 +155,8 @@ async function chat(messages) {
   });
   const data = await resp.json().catch(() => ({}));
   if (!resp.ok || data.error) {
+    if (data.url) showTopup(data.url);
+    if (data.action === 'login') setQuota('登录已失效，运行 aiglade login');
     const msg = data.error && (data.error.message || data.error) || ('HTTP ' + resp.status);
     throw new Error(String(msg));
   }
@@ -180,6 +216,9 @@ async function start(tab) {
   const origin = new URL(tab.url).origin;
   const allowed = await chrome.permissions.contains({origins: [origin + '/*']});
   if (!allowed) throw new Error('先点「授权当前站点」');
+
+  state.runId = '';
+  await beginRun();
 
   const maxSteps = Math.max(1, Math.min(Number($('maxSteps').value) || 10, 30));
   state.running = true;

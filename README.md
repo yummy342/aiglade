@@ -57,8 +57,9 @@ aiglade serve                    # 127.0.0.1:17600，打印一次性配对码
 aiglade serve        # 本机 daemon，打印配对码
 ```
 
-Chrome/Edge 加载 `extension/` 解压目录，侧边栏里配对即可。详见
-[extension/README.md](extension/README.md)。
+Chrome/Edge 加载 `extension/` 解压目录，侧边栏里配对即可。
+免费试用 3 次（daemon 配 `AIGLADE_TRIAL_KEY`）；登录后用自己的额度，
+额度不足会跳 alli 控制台。详见 [extension/README.md](extension/README.md)。
 
 ## Room（多 agent 协作室）
 

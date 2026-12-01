@@ -11,7 +11,9 @@ import json
 import os
 import secrets
 import subprocess
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from typing import Callable
 from urllib.parse import urlparse
 
@@ -21,6 +23,9 @@ from ..auth import load_key
 DEFAULT_PORT = 17600
 DEFAULT_GATEWAY = "https://alli.website/v1"
 DEFAULT_MODEL = "fm-v1-pro"
+DEFAULT_FREE_RUNS = 3
+DEFAULT_TOPUP_URL = "https://alli.website/console/"
+DEFAULT_RUN_TTL = 7200
 MAX_BODY = 500_000
 
 
@@ -30,6 +35,30 @@ def _default_key() -> str:
         or os.environ.get("OPENAI_API_KEY")
         or load_key()
     )
+
+
+def _usage_path() -> Path:
+    return Path.home() / ".aiglade" / "usage.json"
+
+
+def _read_usage(path: Path) -> dict:
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def _bump_free_run(path: Path) -> int:
+    data = _read_usage(path)
+    used = int(data.get("free_runs_used", 0)) + 1
+    data["free_runs_used"] = used
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data), encoding="utf-8")
+    try:
+        os.chmod(path, 0o600)
+    except OSError:
+        pass
+    return used
 
 
 def _origin_allowed(origin: str) -> bool:
@@ -82,7 +111,7 @@ class DaemonHandler(BaseHTTPRequestHandler):
             self.send_header("Vary", "Origin")
             self.send_header(
                 "Access-Control-Allow-Headers",
-                "Authorization, Content-Type",
+                "Authorization, Content-Type, X-Aiglade-Run",
             )
             self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
 
@@ -147,6 +176,9 @@ class DaemonHandler(BaseHTTPRequestHandler):
         if path == "/api/pair":
             self._pair()
             return
+        if path == "/api/persona/begin":
+            self._persona_begin()
+            return
         if path == "/api/llm/chat":
             self._chat_route()
             return
@@ -166,6 +198,42 @@ class DaemonHandler(BaseHTTPRequestHandler):
         self.server.token = token
         self.server.pair_code = ""  # 一次性
         self._json({"ok": True, "token": token})
+
+    def _persona_begin(self):
+        if not self._authorized():
+            self._json({"error": "unauthorized"}, 401)
+            return
+        server = self.server
+        user_key = getattr(server, "key_getter", _default_key)()
+        if user_key:
+            self._json({"ok": True, "mode": "user"})
+            return
+        trial_key = getattr(server, "trial_key", "")
+        free_runs = int(getattr(server, "free_runs", DEFAULT_FREE_RUNS))
+        usage_path = getattr(server, "usage_path", _usage_path())
+        used = int(_read_usage(usage_path).get("free_runs_used", 0))
+        if trial_key and used < free_runs:
+            used = _bump_free_run(usage_path)
+            now = time.time()
+            runs = getattr(server, "runs", {})
+            for key, started in list(runs.items()):
+                if now - started > DEFAULT_RUN_TTL:
+                    runs.pop(key, None)
+            run_id = secrets.token_urlsafe(16)
+            runs[run_id] = now
+            self._json({
+                "ok": True,
+                "mode": "trial",
+                "run_id": run_id,
+                "free_remaining": max(0, free_runs - used),
+            })
+            return
+        self._json({
+            "ok": False,
+            "error": "free quota exhausted",
+            "action": "topup",
+            "url": getattr(server, "topup_url", DEFAULT_TOPUP_URL),
+        }, 402)
 
     def _chat_route(self):
         if not self._authorized():
@@ -201,7 +269,25 @@ class DaemonHandler(BaseHTTPRequestHandler):
         )
         key = key_getter()
         if not key:
-            self._json({"error": "not logged in"}, 401)
+            run_id = self.headers.get("X-Aiglade-Run", "")
+            runs = getattr(self.server, "runs", {})
+            started = runs.get(run_id) if run_id else None
+            if started is None or time.time() - started > DEFAULT_RUN_TTL:
+                self._json({
+                    "error": "free quota exhausted or not logged in",
+                    "action": "topup",
+                    "url": getattr(
+                        self.server, "topup_url", DEFAULT_TOPUP_URL,
+                    ),
+                }, 402)
+                return
+            key = getattr(self.server, "trial_key", "")
+        if not key:
+            self._json({
+                "error": "free quota exhausted or not logged in",
+                "action": "topup",
+                "url": getattr(self.server, "topup_url", DEFAULT_TOPUP_URL),
+            }, 402)
             return
 
         payload = {
@@ -226,6 +312,24 @@ class DaemonHandler(BaseHTTPRequestHandler):
         gateway = getattr(self.server, "gateway", DEFAULT_GATEWAY)
         result = _chat(gateway, key, payload)
         if result.get("error"):
+            text = json.dumps(result["error"], ensure_ascii=False).lower()
+            if "invalid_api_key" in text:
+                self._json({
+                    "error": result["error"],
+                    "action": "login",
+                }, 401)
+                return
+            if any(word in text for word in (
+                "insufficient", "quota", "balance", "credit", "payment", "402",
+            )):
+                self._json({
+                    "error": result["error"],
+                    "action": "topup",
+                    "url": getattr(
+                        self.server, "topup_url", DEFAULT_TOPUP_URL,
+                    ),
+                }, 402)
+                return
             self._json(result, 502)
         else:
             self._json(result)
@@ -238,12 +342,23 @@ def create_server(
     gateway: str | None = None,
     key_getter: Callable[[], str] | None = None,
     pair_code: str | None = None,
+    trial_key: str | None = None,
+    free_runs: int = DEFAULT_FREE_RUNS,
+    usage_path: Path | None = None,
+    topup_url: str | None = None,
 ) -> tuple[ThreadingHTTPServer, str]:
     server = ThreadingHTTPServer((host, port), DaemonHandler)
     server.gateway = gateway or os.environ.get(
         "AIGLADE_GATEWAY", DEFAULT_GATEWAY,
     )
     server.key_getter = key_getter or _default_key
+    server.trial_key = trial_key or os.environ.get("AIGLADE_TRIAL_KEY", "")
+    server.free_runs = free_runs
+    server.usage_path = usage_path or _usage_path()
+    server.topup_url = topup_url or os.environ.get(
+        "AIGLADE_TOPUP_URL", DEFAULT_TOPUP_URL,
+    )
+    server.runs = {}
     server.token = ""
     server.pair_code = pair_code or f"{secrets.randbelow(10**6):06d}"
     return server, server.pair_code
