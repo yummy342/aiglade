@@ -39,8 +39,14 @@ aiglade disk scan .
 aiglade login           # 保存 alli.website 网关 key
 ```
 
-命令：`project new`、`disk scan`、`test persona`（M3）、`room`。
-`disk tidy` 与 `serve`（扩展 daemon）在 M2。
+命令：`project new`、`disk scan/tidy/restore`、`serve`（扩展 daemon）、`room`。
+`test persona`（M3）还在接。
+
+```bash
+aiglade disk tidy .              # dry-run
+aiglade disk tidy . --apply      # 确认后移到 .aiglade_trash，可 restore
+aiglade serve                    # 127.0.0.1:17600，打印一次性配对码
+```
 
 ## Room（多 agent 协作室）
 

@@ -59,6 +59,36 @@ def test_disk_scan_json(tmp_path, capsys):
     assert data["total_size"] == 5 + 2048
 
 
+def test_disk_tidy_dry_run(tmp_path, capsys):
+    (tmp_path / "a.tmp").write_text("x", encoding="utf-8")
+    cache = tmp_path / "__pycache__"
+    cache.mkdir()
+    (cache / "m.pyc").write_bytes(b"y")
+    git = tmp_path / ".git"
+    git.mkdir()
+    (git / "keep.tmp").write_text("x", encoding="utf-8")
+
+    assert main(["disk", "tidy", str(tmp_path), "--json"]) == 0
+    data = json.loads(capsys.readouterr().out)
+    paths = {item["path"] for item in data["candidates"]}
+    assert str(tmp_path / "a.tmp") in paths
+    assert str(cache) in paths
+    assert all(".git" not in path for path in paths)
+
+
+def test_disk_tidy_apply_and_restore(tmp_path, capsys):
+    target = tmp_path / "a.tmp"
+    target.write_text("x", encoding="utf-8")
+
+    assert main(["disk", "tidy", str(tmp_path), "--apply", "--yes"]) == 0
+    capsys.readouterr()
+    assert not target.exists()
+
+    manifest = next((tmp_path / ".aiglade_trash").glob("*/manifest.json"))
+    assert main(["disk", "restore", str(manifest)]) == 0
+    assert target.exists()
+
+
 def test_persona_stub(capsys):
     code = main([
         "test", "persona", "--url", "https://example.com",

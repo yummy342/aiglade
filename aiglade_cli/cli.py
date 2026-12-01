@@ -18,7 +18,10 @@ from pathlib import Path
 
 from . import __version__
 from .auth import clear_key, load_key, mask, save_key
-from .disk import format_report, scan_tree
+from .disk import (
+    apply_candidates, find_candidates, format_report, human_size, restore,
+    scan_tree,
+)
 from .project import STACKS, create_project
 
 for _stream in (sys.stdout, sys.stderr):
@@ -85,9 +88,15 @@ def _disk(rest: list[str]) -> int:
     scan.add_argument("--json", action="store_true")
     scan.add_argument("--top", type=int, default=10)
 
-    tidy = sub.add_parser("tidy", help="清理（M2）")
+    tidy = sub.add_parser("tidy", help="清理临时文件与缓存")
     tidy.add_argument("path", nargs="?", default=".")
-    tidy.add_argument("--dry-run", action="store_true")
+    tidy.add_argument("--apply", action="store_true", help="执行移动")
+    tidy.add_argument("--yes", action="store_true", help="跳过确认")
+    tidy.add_argument("--json", action="store_true")
+    tidy.add_argument("--categories", default="temp,cache")
+
+    restore_p = sub.add_parser("restore", help="按 manifest 恢复")
+    restore_p.add_argument("manifest")
     args = parser.parse_args(rest)
 
     if args.sub == "scan":
@@ -103,11 +112,67 @@ def _disk(rest: list[str]) -> int:
         return 0
 
     if args.sub == "tidy":
-        print(
-            "tidy 将在 M2 实现；现在先运行 `aiglade disk scan` 看报告。",
-            file=sys.stderr,
+        root = Path(args.path)
+        if not root.exists():
+            print(f"错误: 路径不存在 {root}", file=sys.stderr)
+            return 2
+        categories = tuple(
+            c.strip() for c in args.categories.split(",") if c.strip()
         )
-        return 2
+        candidates = find_candidates(root, categories)
+        total = sum(item["size"] for item in candidates)
+
+        if args.json:
+            print(json.dumps({
+                "candidates": candidates,
+                "total_size": total,
+            }, ensure_ascii=False))
+            return 0
+        if not candidates:
+            print("没有可清理项。")
+            return 0
+
+        print(f"可清理 {len(candidates)} 项，共 {human_size(total)}：")
+        for item in candidates[:20]:
+            print(f"  {human_size(item['size']):>10}  [{item['category']}] "
+                  f"{item['path']}")
+        if len(candidates) > 20:
+            print(f"  ... 其余 {len(candidates) - 20} 项")
+
+        if not args.apply:
+            print("\n这是 dry-run，未移动任何文件。确认后加 --apply 执行。")
+            return 0
+        if not args.yes:
+            try:
+                answer = input("移动到隔离区（可 restore）？[y/N] ").strip()
+            except EOFError:
+                return 2
+            if answer.lower() not in ("y", "yes"):
+                print("已取消")
+                return 2
+
+        result = apply_candidates(root, candidates)
+        print(f"✓ 已移动 {len(result['moved'])} 项，"
+              f"释放 {human_size(result['reclaimed'])}")
+        print(f"  隔离区: {result['trash']}")
+        print(f"  恢复:   aiglade disk restore "
+              f"\"{result['manifest']}\"")
+        if result["errors"]:
+            for err in result["errors"]:
+                print(f"  ✗ {err['path']}: {err['error']}", file=sys.stderr)
+            return 1
+        return 0
+
+    if args.sub == "restore":
+        try:
+            result = restore(Path(args.manifest))
+        except (OSError, ValueError) as exc:
+            print(f"错误: {exc}", file=sys.stderr)
+            return 2
+        print(f"✓ 已恢复 {len(result['restored'])} 项")
+        for item in result["skipped"]:
+            print(f"  - 跳过 {item['path']}: {item['reason']}")
+        return 0
     return 2
 
 
@@ -165,6 +230,36 @@ def _whoami() -> int:
     return 0
 
 
+def _serve(rest: list[str]) -> int:
+    from .daemon.server import DEFAULT_PORT, create_server
+
+    parser = argparse.ArgumentParser(prog="aiglade serve")
+    parser.add_argument("--host", default="127.0.0.1")
+    parser.add_argument("--port", type=int, default=DEFAULT_PORT)
+    parser.add_argument("--pair-code", default=None)
+    args = parser.parse_args(rest)
+
+    try:
+        server, code = create_server(
+            args.host, args.port, pair_code=args.pair_code,
+        )
+    except OSError as exc:
+        print(f"错误: 无法监听 {args.host}:{args.port} ({exc})",
+              file=sys.stderr)
+        return 2
+
+    print(f"daemon: http://{args.host}:{args.port}")
+    print(f"配对码: {code}")
+    print("在 Chrome/Edge 扩展里输入配对码；Ctrl+C 停止。")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print("\n已停止")
+    finally:
+        server.server_close()
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     args = list(sys.argv[1:] if argv is None else argv)
     if not args or args[0] in ("-h", "--help", "help"):
@@ -190,8 +285,7 @@ def main(argv: list[str] | None = None) -> int:
         print("已清除本机 key")
         return 0
     if cmd == "serve":
-        print("本机 daemon 将在 M2 实现。", file=sys.stderr)
-        return 2
+        return _serve(rest)
     if cmd in ("room", "task", "install", "start", "hermes", "web", "config"):
         return _legacy([cmd, *rest])
 
