@@ -11,7 +11,7 @@ from uuid import uuid4
 import pytest
 from pydantic import ValidationError
 
-from src.agent.room.models import (
+from aiglade_core.agent.room.models import (
     Agent,
     AgentType,
     MessageKind,

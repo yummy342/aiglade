@@ -6,7 +6,7 @@ from pathlib import Path
 ROOT = Path(__file__).parent.parent
 sys.path.insert(0, str(ROOT))
 
-from src.mcp.client import MCPClient
+from aiglade_core.mcp.client import MCPClient
 
 client = MCPClient(
     "https://model.leyijian.com/mcp",

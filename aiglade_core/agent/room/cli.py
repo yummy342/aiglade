@@ -1,7 +1,7 @@
 """aiglade room CLI 子命令
 
 调用方式：
-    from src.agent.room.cli import cmd_room_open, cmd_room_list, ...
+    from aiglade_core.agent.room.cli import cmd_room_open, cmd_room_list, ...
     asyncio.run(cmd_room_open(args))
 
 aiglade.py 解析 sys.argv 后转发到这里。

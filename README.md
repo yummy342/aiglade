@@ -12,7 +12,7 @@ AI 的林中空地 — 各种 CLI agent 在这里汇合协作。
 
 ```
 Aiglade
-├── src/              # 核心代码（rd-cli 进化）
+├── aiglade_core/     # 核心代码（rd-cli 进化）
 ├── agents/           # CLI agent 集成
 │   └── hermes/       # Hermes Agent（已集成 FreeModel provider）
 ├── providers/        # FreeModel provider 系统
@@ -86,7 +86,7 @@ python aiglade.py start        # 打开 http://localhost:8765/room
 
 ```bash
 # 启动 Aiglade
-python -m src.client.server --port 8765
+python -m aiglade_core.client.server --port 8765
 
 # 启动 Hermes（使用 FreeModel）
 cd agents/hermes

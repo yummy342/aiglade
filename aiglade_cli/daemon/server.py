@@ -19,7 +19,7 @@ from urllib.parse import urlparse
 
 from .. import __version__
 from ..auth import load_key
-from src.providers.http import curl_post_json
+from aiglade_core.providers.http import curl_post_json
 
 DEFAULT_PORT = 17600
 DEFAULT_GATEWAY = "https://alli.website/v1"

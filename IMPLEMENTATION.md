@@ -148,18 +148,18 @@ class ToolSchemaRegistry:
 
 | 模块 | 文件 | 策略 | 阶段 |
 | :--- | :--- | :--: | :--: |
-| Pipeline 执行器 | `src/agent/pipeline.py` | **新增** BY_ORDER 调度 + 状态管理 + file://解析 | W1 |
-| Message 模型 | `src/agent/message.py` | **扩展** PipelineMessage + HandoffSummary | W1 |
-| 工具注册中心 | `src/tools/schema_registry.py` | **新增** 8 个工具 Schema 统一管理 | W1 |
-| 分层路由 | `src/agent/router.py` | **新增** Layer1 规则→Layer3 LLM | W1 |
-| 熔断器 | `src/agent/guard.py` | **新增** Token 预算 + MaxTurns + StepLimit | W1 |
-| 工作流定义 | `src/client/workflows.py` | **重构** Pipeline 模板格式 | W1 |
-| Agent 运行时 | `src/agent/runtime.py` | **改造** execute_with_handoff() | W1 |
-| 记忆存储 | `src/memory/store.py` | **改造** write_handoff()/read_handoff() | W1 |
-| Pub/Sub Broker | `src/agent/broker.py` | **新增** 订阅注册+消息路由（**W2**） | W2 |
-| 通信通道 | `src/acp/channel.py` | **重写** Pub/Sub（**W2**） | W2 |
-| 断点续传 | `src/agent/pipeline.py` | **扩展** checkpoint save/resume（**W2**） | W2 |
-| 审核端点 | `src/client/server.py` | **扩展** approve/reject/modify/resume | W3 |
+| Pipeline 执行器 | `aiglade_core/agent/pipeline.py` | **新增** BY_ORDER 调度 + 状态管理 + file://解析 | W1 |
+| Message 模型 | `aiglade_core/agent/message.py` | **扩展** PipelineMessage + HandoffSummary | W1 |
+| 工具注册中心 | `aiglade_core/tools/schema_registry.py` | **新增** 8 个工具 Schema 统一管理 | W1 |
+| 分层路由 | `aiglade_core/agent/router.py` | **新增** Layer1 规则→Layer3 LLM | W1 |
+| 熔断器 | `aiglade_core/agent/guard.py` | **新增** Token 预算 + MaxTurns + StepLimit | W1 |
+| 工作流定义 | `aiglade_core/client/workflows.py` | **重构** Pipeline 模板格式 | W1 |
+| Agent 运行时 | `aiglade_core/agent/runtime.py` | **改造** execute_with_handoff() | W1 |
+| 记忆存储 | `aiglade_core/memory/store.py` | **改造** write_handoff()/read_handoff() | W1 |
+| Pub/Sub Broker | `aiglade_core/agent/broker.py` | **新增** 订阅注册+消息路由（**W2**） | W2 |
+| 通信通道 | `aiglade_core/acp/channel.py` | **重写** Pub/Sub（**W2**） | W2 |
+| 断点续传 | `aiglade_core/agent/pipeline.py` | **扩展** checkpoint save/resume（**W2**） | W2 |
+| 审核端点 | `aiglade_core/client/server.py` | **扩展** approve/reject/modify/resume | W3 |
 
 ### 4.2 执行沙箱
 
@@ -300,7 +300,7 @@ PipelineExecutor: 加载模板 → 按角色匹配 Agent → BY_ORDER 执行
 **目标**：定义 Message 数据模型 + 2-Agent 串行闭环，验证 file:// 解析。
 
 **Day 1-2 动作**：
-1. 用 Pydantic 定义 `PipelineMessage`、`HandoffSummary`（`src/agent/message.py`）
+1. 用 Pydantic 定义 `PipelineMessage`、`HandoffSummary`（`aiglade_core/agent/message.py`）
 2. 实现 Workspace 管理：`pipeline/{run_id}/{step_id}/` 目录创建与清理
 3. 实现 `PipelineExecutor` 最简版：加载硬编码 2-step Pipeline → 顺序执行
 4. 实现 file:// 解析：`PipelineExecutor._resolve_files(message)` → 读取内容 → 替换为 `{path, preview}`
@@ -317,6 +317,6 @@ PipelineExecutor: 加载模板 → 按角色匹配 Agent → BY_ORDER 执行
 **验收命令**：
 ```bash
 cd "E:\claude carb\rd-cli"
-python -c "from src.agent.pipeline import demo; demo()"
+python -c "from aiglade_core.agent.pipeline import demo; demo()"
 # 预期输出: trace_id=xxx | Step 1 done | Step 2 done | Summary: 找到5家广东制造业企业
 ```

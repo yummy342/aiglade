@@ -13,15 +13,15 @@ from pathlib import Path
 ROOT = Path(__file__).parent.parent
 sys.path.insert(0, str(ROOT))
 
-from src.config.settings import Settings
-from src.tools.registry import ToolRegistry
-from src.tools.base import ToolContext
-from src.tools.bash_tool import BashTool
-from src.tools.file_tool import ReadTool, WriteTool
-from src.tools.search_tool import SearchTool
-from src.tools.mermaid_tool import MermaidTool, _find_mermaid_exe
-from src.agent.runtime import AgentRuntime
-from src.memory.store import MemoryStore
+from aiglade_core.config.settings import Settings
+from aiglade_core.tools.registry import ToolRegistry
+from aiglade_core.tools.base import ToolContext
+from aiglade_core.tools.bash_tool import BashTool
+from aiglade_core.tools.file_tool import ReadTool, WriteTool
+from aiglade_core.tools.search_tool import SearchTool
+from aiglade_core.tools.mermaid_tool import MermaidTool, _find_mermaid_exe
+from aiglade_core.agent.runtime import AgentRuntime
+from aiglade_core.memory.store import MemoryStore
 
 PASS = 0
 FAIL = 0
@@ -95,7 +95,7 @@ def test_memory_roundtrip():
         # 无匹配场景
         assert store.recall("绝不存在的词xyzzy") == []
         # session log
-        from src.agent.message import Message
+        from aiglade_core.agent.message import Message
         msgs = [Message.user("测试会话"), Message.assistant("回复内容")]
         path = store.save_session_log(msgs)
         assert path is not None and path.exists(), "session log 未生成"
@@ -105,7 +105,7 @@ def test_memory_roundtrip():
 
 
 def test_parse_tool_calls():
-    from src.config.settings import settings
+    from aiglade_core.config.settings import settings
     # 解析器会校验工具是否已注册，必须传入非空 registry
     reg = ToolRegistry()
     reg.register(BashTool())
@@ -125,17 +125,17 @@ def test_parse_tool_calls():
 
 
 def test_privacy():
-    from src.security import redact
-    from src.providers.freemodel import _build_context_pack
-    from src.config.settings import Settings
-    from src.agent.message import Message, ToolResult
+    from aiglade_core.security import redact
+    from aiglade_core.providers.freemodel import _build_context_pack
+    from aiglade_core.config.settings import Settings
+    from aiglade_core.agent.message import Message, ToolResult
 
     # 密钥脱敏
     assert "sk-abc" not in redact("key is sk-abcdefghijklmnop123456"), "sk- key 未脱敏"
     assert "[REDACTED]" in redact("password=supersecret123"), "password 未脱敏"
     assert redact("正常文本 no secrets") == "正常文本 no secrets", "正常文本被误伤"
 
-    from src.agent.runtime import PRIVACY_META_FMT
+    from aiglade_core.agent.runtime import PRIVACY_META_FMT
 
     # local 模式: 隐私预处理由 runtime 完成，_build_context_pack 透传元数据
     s = Settings()
@@ -174,11 +174,11 @@ def test_privacy():
 
 def test_regex_crossblock():
     """验证正则不对跨代码块吞噬 — 第一个块无 tool 键不应消耗第二个块"""
-    from src.config.settings import settings
-    from src.agent.runtime import AgentRuntime
-    from src.tools.registry import ToolRegistry
-    from src.tools.search_tool import SearchTool
-    from src.tools.file_tool import WriteTool
+    from aiglade_core.config.settings import settings
+    from aiglade_core.agent.runtime import AgentRuntime
+    from aiglade_core.tools.registry import ToolRegistry
+    from aiglade_core.tools.search_tool import SearchTool
+    from aiglade_core.tools.file_tool import WriteTool
     reg = ToolRegistry()
     reg.register(SearchTool())
     reg.register(WriteTool())
@@ -202,8 +202,8 @@ def test_regex_crossblock():
 
 def test_hooks_lifecycle():
     """验证 HookDispatcher / DoomLoopDetector 基础功能"""
-    from src.hooks import HookDispatcher, HookEvent
-    from src.agent.lifecycle import DoomLoopDetector
+    from aiglade_core.hooks import HookDispatcher, HookEvent
+    from aiglade_core.agent.lifecycle import DoomLoopDetector
 
     # HookDispatcher 无目录时优雅降级
     hd = HookDispatcher(hooks_dir="/nonexistent/path")
@@ -229,8 +229,8 @@ def test_hooks_lifecycle():
 
 def test_acp_channel():
     """验证 ACP AgentChannel 基础功能"""
-    from src.acp import AgentChannel
-    from src.acp.channel import AgentRequest
+    from aiglade_core.acp import AgentChannel
+    from aiglade_core.acp.channel import AgentRequest
 
     ch = AgentChannel()
     # 未绑定 runtime 时返回 error
@@ -244,7 +244,7 @@ def test_acp_channel():
 
 def test_workspace_sandbox():
     """验证 PermissionManager 路径安全"""
-    from src.workspace import PermissionManager
+    from aiglade_core.workspace import PermissionManager
 
     pm = PermissionManager(
         allowed_paths=["E:/wiki", "E:/claude carb"],
@@ -267,7 +267,7 @@ def test_workspace_sandbox():
 
 def test_mcp_protocol():
     """验证 MCP JSON-RPC 消息类型和工具解析"""
-    from src.mcp.protocol import (
+    from aiglade_core.mcp.protocol import (
         JSONRPCRequest, JSONRPCNotification, MCPTool, parse_tools_list,
         parse_jsonrpc_response,
     )
@@ -296,7 +296,7 @@ def test_mcp_protocol():
     assert r2 is None and e2 == "fail"
 
     # MCPManager 无服务器时优雅降级
-    from src.mcp import MCPManager
+    from aiglade_core.mcp import MCPManager
     mgr = MCPManager()
     mgr.add_server("test", "https://127.0.0.1:99999/mcp", auth="Bearer x")
     connected = mgr.connect_all()

@@ -6,7 +6,7 @@ import json
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from src.agent.room.context import recall_mcshared
+from aiglade_core.agent.room.context import recall_mcshared
 
 
 class _Handler(BaseHTTPRequestHandler):

@@ -15,9 +15,9 @@ import os
 import asyncpg
 import pytest
 
-from src.agent.room import db
-from src.agent.room.message_bus import emit, list_messages
-from src.agent.room.models import MessageKind
+from aiglade_core.agent.room import db
+from aiglade_core.agent.room.message_bus import emit, list_messages
+from aiglade_core.agent.room.models import MessageKind
 
 
 PG_DSN = os.environ.get(
@@ -39,7 +39,7 @@ async def pool():
 async def _make_role(pool, room_id, role_type, display_name, **kw):
     agent_id = kw.get("agent_id")
     if agent_id:
-        from src.agent.room import launcher
+        from aiglade_core.agent.room import launcher
         await db.register_agent(
             pool, launcher.resolve_agent_definition(agent_id, role_type),
         )
@@ -88,7 +88,7 @@ async def test_e2e_5_messages(pool):
 
 @pytest.mark.asyncio
 async def test_skill_broadcast_blocked(pool):
-    from src.agent.room.message_bus import InvalidVisibility
+    from aiglade_core.agent.room.message_bus import InvalidVisibility
     room = await db.create_room(pool, name="block-test", goal="test")
     try:
         skill = await _make_role(pool, room.id, "skill", "echo",
@@ -146,9 +146,9 @@ async def test_claim_dependency_gating(pool):
 async def test_skill_worker_roundtrip(pool):
     import sys
 
-    from src.agent.room import launcher
-    from src.agent.room.backends import SubCliBackend
-    from src.agent.room.skill_worker import process_request
+    from aiglade_core.agent.room import launcher
+    from aiglade_core.agent.room.backends import SubCliBackend
+    from aiglade_core.agent.room.skill_worker import process_request
 
     room = await db.create_room(pool, name="skill", goal="test")
     try:
@@ -182,11 +182,11 @@ async def test_call_skill_tool_roundtrip(pool):
     import asyncio
     import sys
 
-    from src.agent.room import launcher
-    from src.agent.room.backends import SubCliBackend
-    from src.agent.room.skill_tool import CallSkillTool
-    from src.agent.room.skill_worker import process_request
-    from src.tools.base import ToolContext
+    from aiglade_core.agent.room import launcher
+    from aiglade_core.agent.room.backends import SubCliBackend
+    from aiglade_core.agent.room.skill_tool import CallSkillTool
+    from aiglade_core.agent.room.skill_worker import process_request
+    from aiglade_core.tools.base import ToolContext
 
     room = await db.create_room(pool, name="tool", goal="test")
     stop = asyncio.Event()
@@ -273,7 +273,7 @@ async def test_broker_notifies_message_and_task(pool):
     import asyncio
     import time
 
-    from src.agent.room.broker import RoomNotifier
+    from aiglade_core.agent.room.broker import RoomNotifier
 
     room = await db.create_room(pool, name="broker", goal="test")
     notifier = RoomNotifier(pool, room.id)
@@ -309,7 +309,7 @@ async def test_broker_notifies_message_and_task(pool):
 
 @pytest.mark.asyncio
 async def test_search_messages(pool):
-    from src.agent.room.message_bus import search_messages
+    from aiglade_core.agent.room.message_bus import search_messages
 
     room = await db.create_room(pool, name="search", goal="test")
     try:
@@ -417,7 +417,7 @@ async def test_task_retry_then_fail(pool):
 
 @pytest.mark.asyncio
 async def test_closed_room_rejects_writes(pool):
-    from src.agent.room.message_bus import RoomClosed
+    from aiglade_core.agent.room.message_bus import RoomClosed
 
     room = await db.create_room(pool, name="closed-write", goal="test")
     human = await _make_role(pool, room.id, "human", "yummy")
@@ -431,7 +431,7 @@ async def test_closed_room_rejects_writes(pool):
 
 @pytest.mark.asyncio
 async def test_budget_close_room(pool):
-    from src.agent.room.message_bus import TokenBudgetExceeded
+    from aiglade_core.agent.room.message_bus import TokenBudgetExceeded
     room = await db.create_room(pool, name="budget-test", goal="test",
                                 budget_tokens=100)
     try:

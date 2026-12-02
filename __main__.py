@@ -18,25 +18,25 @@ _PROJECT = Path(__file__).parent
 if str(_PROJECT) not in sys.path:
     sys.path.insert(0, str(_PROJECT))
 
-from src.config.settings import settings
+from aiglade_core.config.settings import settings
 
 VERSION = "0.3.0"
 
 
 def cmd_repl():
-    from src.__main__ import repl, print_banner
+    from aiglade_core.__main__ import repl, print_banner
     print_banner()
     repl()
 
 
 def cmd_web(port=8765):
-    from src.client.server import main as web_main
+    from aiglade_core.client.server import main as web_main
     sys.argv = [sys.argv[0], "--port", str(port)]
     web_main()
 
 
 def cmd_single(message):
-    from src.__main__ import create_runtime
+    from aiglade_core.__main__ import create_runtime
     runtime = create_runtime()
     response = runtime.process(message)
     print(response)

@@ -25,8 +25,8 @@ from uuid import UUID
 from .models import Agent, AgentType
 
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
-RUNNER_PATH = PROJECT_ROOT / "src" / "agent" / "room" / "runner.py"
-SKILL_WORKER_PATH = PROJECT_ROOT / "src" / "agent" / "room" / "skill_worker.py"
+RUNNER_PATH = PROJECT_ROOT / "aiglade_core" / "agent" / "room" / "runner.py"
+SKILL_WORKER_PATH = PROJECT_ROOT / "aiglade_core" / "agent" / "room" / "skill_worker.py"
 ECHO_SKILL_PATH = PROJECT_ROOT / "agents" / "skills" / "echo" / "echo_skill.py"
 OCR_SKILL_PATH = PROJECT_ROOT / "agents" / "skills" / "ocr_card" / "ocr_card_skill.py"
 WEB_FETCH_SKILL_PATH = (

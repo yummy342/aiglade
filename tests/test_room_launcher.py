@@ -9,8 +9,8 @@ from uuid import uuid4
 
 import pytest
 
-from src.agent.room import launcher
-from src.agent.room.models import AgentType
+from aiglade_core.agent.room import launcher
+from aiglade_core.agent.room.models import AgentType
 
 
 @pytest.fixture(autouse=True)
@@ -123,14 +123,14 @@ class TestPidFiles:
     def test_worker_cmdline_match(self, monkeypatch):
         monkeypatch.setattr(
             launcher, "_pid_cmdline",
-            lambda pid: "python C:/x/src/agent/room/skill_worker.py --room r1",
+            lambda pid: "python C:/x/aiglade_core/agent/room/skill_worker.py --room r1",
         )
         assert launcher._looks_like_worker(1, "r1")
         assert not launcher._looks_like_worker(1, "other")
 
         monkeypatch.setattr(
             launcher, "_pid_cmdline",
-            lambda pid: "python C:/x/src/agent/room/runner.py --room r1",
+            lambda pid: "python C:/x/aiglade_core/agent/room/runner.py --room r1",
         )
         assert launcher._looks_like_worker(1, "r1")
 

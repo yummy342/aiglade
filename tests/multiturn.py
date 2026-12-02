@@ -5,7 +5,7 @@ from pathlib import Path
 ROOT = Path(__file__).parent.parent
 sys.path.insert(0, str(ROOT))
 
-from src.__main__ import create_runtime
+from aiglade_core.__main__ import create_runtime
 
 runtime = create_runtime()
 r1 = runtime.process("我的幸运数字是 42，请记住。只回复：好的")

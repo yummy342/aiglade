@@ -19,8 +19,8 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from src.agent.pipeline import PipelineRunner
-from src.agent.router import Router
+from aiglade_core.agent.pipeline import PipelineRunner
+from aiglade_core.agent.router import Router
 
 
 # ═══════════════════════════════════════════════════════════
@@ -406,9 +406,9 @@ def _judge_llm(test_case, result) -> JudgeScore:
     )
 
     try:
-        from src.providers.freemodel import chat, AIResponse
-        from src.agent.message import Message, Role
-        from src.config.settings import settings
+        from aiglade_core.providers.freemodel import chat, AIResponse
+        from aiglade_core.agent.message import Message, Role
+        from aiglade_core.config.settings import settings
 
         response = chat(
             [Message.system("You are a JSON-only evaluator."),
