@@ -14,7 +14,8 @@ AI 的林中空地 — 各种 CLI agent 在这里汇合协作。
 Aiglade
 ├── aiglade_core/     # 核心代码（rd-cli 进化）
 ├── agents/           # CLI agent 集成
-│   └── hermes/       # Hermes Agent（已集成 FreeModel provider）
+│   ├── hermes/       # Hermes Agent（upstream submodule）
+│   └── hermes_plugins/  # FreeModel provider 覆盖层
 ├── providers/        # FreeModel provider 系统
 ├── config/           # 配置文件
 ├── docs/             # 文档
@@ -33,6 +34,9 @@ Aiglade
 ## 安装（独立 CLI）
 
 ```bash
+git clone --recurse-submodules https://github.com/yummy342/aiglade.git
+# 已经 clone 过：git submodule update --init agents/hermes
+
 pipx install .          # 或 pip install -e .
 aiglade project new demo --stack python
 aiglade disk scan .
@@ -89,10 +93,12 @@ python aiglade.py start        # 打开 http://localhost:8765/room
 python -m aiglade_core.client.server --port 8765
 
 # 启动 Hermes（使用 FreeModel）
-cd agents/hermes
-export FREEMODEL_API_KEY=sk-xxx
-python cli.py
+python aiglade.py install     # 安装 FreeModel provider 覆盖层
+python aiglade.py hermes
 ```
+
+Hermes 需要 Python 3.11–3.13 和它自己的依赖；直接 `cd agents/hermes && python
+cli.py` 前也要先跑一次 `python aiglade.py install`。
 
 ## 里程碑
 

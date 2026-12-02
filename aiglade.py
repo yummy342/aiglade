@@ -72,6 +72,36 @@ def resolve_base_url(config):
     return url
 
 
+HERMES_PLUGIN_OVERLAY = PROJECT_DIR / "agents" / "hermes_plugins" / "freemodel"
+
+
+def hermes_home():
+    """Hermes 的配置目录，与上游默认值保持一致。"""
+    env_home = os.environ.get("HERMES_HOME", "").strip()
+    if env_home:
+        return Path(env_home)
+    if sys.platform == "win32":
+        base = os.environ.get("LOCALAPPDATA", "").strip()
+        base_path = Path(base) if base else Path.home() / "AppData" / "Local"
+        return base_path / "hermes"
+    return Path.home() / ".hermes"
+
+
+def install_freemodel_plugin():
+    """把 FreeModel provider 覆盖到 $HERMES_HOME/plugins，返回目标目录。"""
+    target = hermes_home() / "plugins" / "model-providers" / "freemodel"
+    if not HERMES_PLUGIN_OVERLAY.is_dir():
+        return target
+
+    target.mkdir(parents=True, exist_ok=True)
+    for name in ("__init__.py", "plugin.yaml"):
+        src = HERMES_PLUGIN_OVERLAY / name
+        dst = target / name
+        if src.exists() and (not dst.exists() or dst.read_bytes() != src.read_bytes()):
+            shutil.copy2(src, dst)
+    return target
+
+
 def cmd_install():
     """安装 Aiglade 到系统"""
     print("安装 Aiglade...")
@@ -97,12 +127,15 @@ def cmd_install():
         sh_file.chmod(0o755)
         print(f"✓ 已创建命令: {sh_file}")
 
-    # 检查 hermes
+    # 检查 hermes（submodule 未初始化时目录存在但为空）
     hermes_dir = PROJECT_DIR / "agents" / "hermes"
-    if hermes_dir.exists():
+    if (hermes_dir / "cli.py").exists():
+        plugin_dir = install_freemodel_plugin()
         print(f"✓ Hermes Agent 已就位: {hermes_dir}")
+        print(f"✓ FreeModel provider: {plugin_dir}")
     else:
-        print(f"✗ Hermes Agent 未找到: {hermes_dir}")
+        print(f"✗ Hermes Agent 未初始化: {hermes_dir}")
+        print("  运行: git submodule update --init agents/hermes")
 
     print("\n安装完成！使用方法:")
     print("  python aiglade.py config    配置 API Key")
@@ -185,8 +218,10 @@ def cmd_hermes():
         return
 
     hermes_dir = PROJECT_DIR / "agents" / "hermes"
-    if not hermes_dir.exists():
-        print(f"✗ Hermes Agent 未找到: {hermes_dir}")
+    cli_py = hermes_dir / "cli.py"
+    if not cli_py.exists():
+        print(f"✗ Hermes Agent 未初始化: {hermes_dir}")
+        print("  运行: git submodule update --init agents/hermes")
         return
 
     base_url = resolve_base_url(config)
@@ -197,20 +232,17 @@ def cmd_hermes():
     env = os.environ.copy()
     env["FREEMODEL_API_KEY"] = config["freemodel_api_key"]
     env["FREEMODEL_BASE_URL"] = base_url
+    env["HERMES_HOME"] = str(hermes_home())
+    install_freemodel_plugin()
 
     # 启动 hermes
-    cli_py = hermes_dir / "cli.py"
-    if cli_py.exists():
-        print("\n启动 Hermes 终端界面...")
-        print("按 Ctrl+C 停止\n")
-
-        subprocess.run(
-            [sys.executable, str(cli_py)],
-            env=env,
-            cwd=str(hermes_dir),
-        )
-    else:
-        print(f"✗ Hermes CLI 未找到: {cli_py}")
+    print("\n启动 Hermes 终端界面...")
+    print("按 Ctrl+C 停止\n")
+    subprocess.run(
+        [sys.executable, str(cli_py)],
+        env=env,
+        cwd=str(hermes_dir),
+    )
 
 
 def cmd_web():
