@@ -42,8 +42,8 @@ from src.agent.room.models import (  # noqa: E402
     MessageKind, RoomMessage, RoomRole, Task,
 )
 from src.agent.room.cli_tool import MessageCliTool  # noqa: E402
+from src.agent.room.context import build_context  # noqa: E402
 from src.agent.room.skill_tool import CallSkillTool  # noqa: E402
-from src.security import redact  # noqa: E402
 
 
 async def _load_role(pool: asyncpg.Pool, role_id: UUID) -> RoomRole | None:
@@ -61,17 +61,6 @@ async def _human_role_ids(pool: asyncpg.Pool, room_id: UUID) -> list[UUID]:
 
 def _addressed_to(msg: RoomMessage, role_id: UUID) -> bool:
     return not msg.to_role_ids or role_id in msg.to_role_ids
-
-
-async def _recent_context(pool: asyncpg.Pool, room_id: UUID, limit: int = 20) -> str:
-    """取最近消息作为启动上下文，避免重启后没有记忆。"""
-    history = await list_messages(pool, room_id, limit=limit)
-    lines = []
-    for msg in reversed(history):
-        text = redact(msg.content or "")[:200].replace("\n", " ")
-        lines.append(f"[{msg.seq}] {msg.kind.value}: {text}")
-    context = "\n".join(lines)
-    return context[-4000:] if context else ""
 
 
 async def _run_task(
@@ -105,17 +94,21 @@ async def _run_task(
         )
     except Exception as exc:
         print(f"[{name}] task {task.id} failed: {exc}", file=sys.stderr)
+        outcome = "failed"
+        try:
+            outcome = await db.retry_or_fail_task(pool, task.id)
+        except Exception as db_exc:
+            print(f"[{name}] retry_or_fail_task {task.id}: {db_exc}",
+                  file=sys.stderr)
+        note = "将重试" if outcome == "retried" else "最终失败"
         try:
             await emit(
                 pool, room_id, role, MessageKind.CLI_TO_USER,
-                f"[{name}] 任务失败：{task.title}\n{exc}", to_role_ids=human_ids,
+                f"[{name}] 任务{note}：{task.title}\n{exc}",
+                to_role_ids=human_ids,
             )
         except Exception:
             pass  # 预算熔断 / Room 已关时通知也可能失败
-        try:
-            await db.fail_task(pool, task.id)
-        except Exception as db_exc:
-            print(f"[{name}] fail_task {task.id}: {db_exc}", file=sys.stderr)
         return
 
     try:
@@ -156,7 +149,7 @@ async def run(room_id: UUID, role_id: UUID, name: str, agent_id: str, interval: 
         if peers:
             extra_tools.append(MessageCliTool(room_id, role, peers))
 
-        context = await _recent_context(pool, room_id)
+        context = await build_context(pool, room_id)
         prompt = (
             f"你是 Aiglade Room 中的 CLI agent「{name}」"
             f"（agent={agent_id}）。"

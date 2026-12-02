@@ -83,6 +83,9 @@ class Task(BaseModel):
     assigned_role_id: UUID | None = None
     status: TaskStatus = TaskStatus.PENDING
     depends_on: list[UUID] = Field(default_factory=list)
+    priority: int = 0
+    attempts: int = 0
+    max_attempts: int = 3
     result_message_id: UUID | None = None
     artifacts: dict[str, str] = Field(default_factory=dict)
     created_at: datetime
