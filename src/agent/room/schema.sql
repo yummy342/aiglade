@@ -85,6 +85,9 @@ CREATE TABLE IF NOT EXISTS tasks (
                                 'failed', 'cancelled'
                             )),
     depends_on          UUID[] NOT NULL DEFAULT '{}',
+    priority            INTEGER NOT NULL DEFAULT 0,
+    attempts            INTEGER NOT NULL DEFAULT 0,
+    max_attempts        INTEGER NOT NULL DEFAULT 3,
     result_message_id   UUID,
     artifacts           JSONB NOT NULL DEFAULT '{}',
     created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW(),
@@ -94,8 +97,15 @@ CREATE TABLE IF NOT EXISTS tasks (
     tool_calls          INTEGER NOT NULL DEFAULT 0
 );
 
+-- 旧库补列
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS priority INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS attempts INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE tasks ADD COLUMN IF NOT EXISTS max_attempts INTEGER NOT NULL DEFAULT 3;
+
 CREATE INDEX IF NOT EXISTS idx_tasks_room_status
     ON tasks (room_id, status);
+CREATE INDEX IF NOT EXISTS idx_tasks_priority
+    ON tasks (room_id, status, priority DESC, created_at);
 CREATE INDEX IF NOT EXISTS idx_tasks_artifacts
     ON tasks USING GIN (artifacts);
 

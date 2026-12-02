@@ -208,8 +208,8 @@ async def list_roles(pool: asyncpg.Pool, room_id: UUID) -> list[RoomRole]:
 
 _TASK_COLS = (
     "id, room_id, title, description, assigned_role_id, status, depends_on, "
-    "result_message_id, artifacts, created_at, started_at, completed_at, "
-    "token_used, tool_calls"
+    "priority, attempts, max_attempts, result_message_id, artifacts, "
+    "created_at, started_at, completed_at, token_used, tool_calls"
 )
 
 
@@ -220,6 +220,8 @@ async def create_task(
     description: str = "",
     assigned_role_id: UUID | None = None,
     depends_on: list[UUID] | None = None,
+    priority: int = 0,
+    max_attempts: int = 3,
 ) -> Task:
     status = TaskStatus.ASSIGNED if assigned_role_id else TaskStatus.PENDING
     async with pool.acquire() as conn:
@@ -233,12 +235,13 @@ async def create_task(
         row = await conn.fetchrow(
             f"""
             INSERT INTO tasks
-              (room_id, title, description, assigned_role_id, depends_on, status)
-            VALUES ($1, $2, $3, $4, $5, $6)
+              (room_id, title, description, assigned_role_id, depends_on,
+               status, priority, max_attempts)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
             RETURNING {_TASK_COLS}
             """,
             room_id, title, description, assigned_role_id, depends_on or [],
-            status.value,
+            status.value, priority, max(1, int(max_attempts)),
         )
         await broker.publish(conn, room_id, 0, "task")
         return _row_to_task(row)
@@ -298,12 +301,13 @@ async def claim_next_task(
                       LEFT JOIN tasks d ON d.id = dep.id
                       WHERE d.status IS NULL OR d.status <> 'completed'
                   )
-                ORDER BY t.created_at
+                ORDER BY t.priority DESC, t.created_at
                 LIMIT 1
                 FOR UPDATE SKIP LOCKED
             )
             UPDATE tasks SET
                 status = 'running',
+                attempts = tasks.attempts + 1,
                 started_at = COALESCE(tasks.started_at, NOW())
             FROM candidate
             WHERE tasks.id = candidate.id
@@ -333,34 +337,68 @@ async def complete_task(
             await broker.publish(conn, room_id, 0, "task")
 
 
+async def _mark_failed(conn: asyncpg.Connection, task_id: UUID) -> None:
+    await conn.execute(
+        "UPDATE tasks SET status='failed', completed_at=NOW() "
+        "WHERE id=$1 AND status != 'completed'",
+        task_id,
+    )
+    await conn.execute(
+        """
+        WITH RECURSIVE downstream AS (
+            SELECT id FROM tasks WHERE depends_on @> ARRAY[$1::uuid]
+            UNION
+            SELECT t.id FROM tasks t
+            JOIN downstream d ON t.depends_on @> ARRAY[d.id]
+        )
+        UPDATE tasks SET status='cancelled', completed_at=NOW()
+        WHERE id IN (SELECT id FROM downstream)
+          AND status IN ('pending', 'assigned', 'running')
+        """,
+        task_id,
+    )
+    room_id = await conn.fetchval(
+        "SELECT room_id FROM tasks WHERE id=$1", task_id,
+    )
+    if room_id is not None:
+        await broker.publish(conn, room_id, 0, "task")
+
+
 async def fail_task(pool: asyncpg.Pool, task_id: UUID) -> None:
     """标记失败，并级联取消所有下游依赖（避免永久 assigned）。"""
     async with pool.acquire() as conn:
         async with conn.transaction():
-            await conn.execute(
-                "UPDATE tasks SET status='failed', completed_at=NOW() "
-                "WHERE id=$1 AND status != 'completed'",
+            await _mark_failed(conn, task_id)
+
+
+async def retry_or_fail_task(pool: asyncpg.Pool, task_id: UUID) -> str:
+    """失败后重试；达到 max_attempts 才最终失败并级联取消下游。"""
+    async with pool.acquire() as conn:
+        async with conn.transaction():
+            row = await conn.fetchrow(
+                "SELECT status, attempts, max_attempts FROM tasks "
+                "WHERE id=$1 FOR UPDATE",
                 task_id,
             )
-            await conn.execute(
-                """
-                WITH RECURSIVE downstream AS (
-                    SELECT id FROM tasks WHERE depends_on @> ARRAY[$1::uuid]
-                    UNION
-                    SELECT t.id FROM tasks t
-                    JOIN downstream d ON t.depends_on @> ARRAY[d.id]
+            if not row:
+                return "missing"
+            current = row["status"]
+            if current in ("completed", "cancelled", "failed"):
+                return current
+            if row["attempts"] < row["max_attempts"]:
+                await conn.execute(
+                    "UPDATE tasks SET status='assigned', started_at=NULL "
+                    "WHERE id=$1",
+                    task_id,
                 )
-                UPDATE tasks SET status='cancelled', completed_at=NOW()
-                WHERE id IN (SELECT id FROM downstream)
-                  AND status IN ('pending', 'assigned', 'running')
-                """,
-                task_id,
-            )
-            room_id = await conn.fetchval(
-                "SELECT room_id FROM tasks WHERE id=$1", task_id,
-            )
-            if room_id is not None:
-                await broker.publish(conn, room_id, 0, "task")
+                room_id = await conn.fetchval(
+                    "SELECT room_id FROM tasks WHERE id=$1", task_id,
+                )
+                if room_id is not None:
+                    await broker.publish(conn, room_id, 0, "task")
+                return "retried"
+            await _mark_failed(conn, task_id)
+            return "failed"
 
 
 async def reset_running_tasks(
@@ -508,6 +546,9 @@ def _row_to_task(row: Any) -> Task:
         assigned_role_id=row["assigned_role_id"],
         status=TaskStatus(row["status"]),
         depends_on=list(row["depends_on"]),
+        priority=row["priority"],
+        attempts=row["attempts"],
+        max_attempts=row["max_attempts"],
         result_message_id=row["result_message_id"],
         artifacts=artifacts or {},
         created_at=row["created_at"],

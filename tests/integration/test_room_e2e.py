@@ -369,6 +369,53 @@ async def test_role_cursor_resumes(pool):
 
 
 @pytest.mark.asyncio
+async def test_task_priority(pool):
+    room = await db.create_room(pool, name="priority", goal="test")
+    try:
+        cli = await _make_role(pool, room.id, "cli", "worker",
+                               agent_id="hermes", instance_id="worker")
+        low = await db.create_task(pool, room.id, "low",
+                                   assigned_role_id=cli.id, priority=0)
+        high = await db.create_task(pool, room.id, "high",
+                                    assigned_role_id=cli.id, priority=10)
+
+        first = await db.claim_next_task(pool, room.id, cli.id)
+        assert first.id == high.id
+        await db.complete_task(pool, high.id)
+        second = await db.claim_next_task(pool, room.id, cli.id)
+        assert second.id == low.id
+    finally:
+        await db.close_room(pool, room.id)
+
+
+@pytest.mark.asyncio
+async def test_task_retry_then_fail(pool):
+    room = await db.create_room(pool, name="retry", goal="test")
+    try:
+        cli = await _make_role(pool, room.id, "cli", "worker",
+                               agent_id="hermes", instance_id="worker")
+        task = await db.create_task(pool, room.id, "A",
+                                    assigned_role_id=cli.id, max_attempts=2)
+        downstream = await db.create_task(
+            pool, room.id, "B", assigned_role_id=cli.id,
+            depends_on=[task.id],
+        )
+
+        first = await db.claim_next_task(pool, room.id, cli.id)
+        assert first.id == task.id and first.attempts == 1
+        assert await db.retry_or_fail_task(pool, task.id) == "retried"
+
+        second = await db.claim_next_task(pool, room.id, cli.id)
+        assert second.id == task.id and second.attempts == 2
+        assert await db.retry_or_fail_task(pool, task.id) == "failed"
+
+        assert (await db.get_task(pool, task.id)).status.value == "failed"
+        assert (await db.get_task(pool, downstream.id)).status.value == "cancelled"
+    finally:
+        await db.close_room(pool, room.id)
+
+
+@pytest.mark.asyncio
 async def test_closed_room_rejects_writes(pool):
     from src.agent.room.message_bus import RoomClosed
 

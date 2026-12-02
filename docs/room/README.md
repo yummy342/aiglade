@@ -98,9 +98,16 @@ skill worker 用独立连接 `LISTEN room_events`，事件到达立即消费。
 
 ## 任务状态
 
-`pending/assigned → running → completed | failed`。
-失败会级联取消下游依赖；runner 重启时把本 role 遗留的 `running` 重新置为 `assigned`。
-多 runner 用 `FOR UPDATE SKIP LOCKED` 领取，不会重复执行。
+`pending/assigned → running → completed | failed | cancelled`。
+
+- 领取按 `priority DESC, created_at`，多 runner 用 `FOR UPDATE SKIP LOCKED`
+- 失败按 `max_attempts` 重试；耗尽后 `failed`，并级联取消下游依赖
+- runner 重启时把本 role 遗留的 `running` 重新置为 `assigned`
+
+```bash
+python aiglade.py task assign --room <ROOM_ID> --role <CLI_ROLE_ID> \
+  --title "写报告" --depends-on <TASK_A_ID> --priority 10 --max-attempts 3
+```
 
 角色的消费游标存在 `room_roles.last_seen_seq`：runner 重启从上次位置继续，
 不重复回答；启动时会把最近 20 条消息作为只读上下文注入系统提示。
@@ -109,4 +116,18 @@ skill worker 用独立连接 `LISTEN room_events`，事件到达立即消费。
 
 - 人发消息默认广播，所有 CLI 都会回；定向用任务。
 - token 用量取自 provider usage；sub-cli 后端记 0。
-- 尚未做多租户、真实爬虫/OCR skill。
+- 尚未做多租户、大规模爬虫调度（`web_fetch` 已有单页/同站 BFS）。
+
+## mcshared 上下文
+
+runner 启动时默认加载最近 20 条 Room 消息。配置召回端点后会额外注入
+mcshared 片段；未配置或请求失败时静默回退，不影响启动：
+
+```bash
+export AIGLADE_MCSHARED_RECALL_URL=https://<mcshared-host>/recall
+export MCSHARED_TOKEN=<token>
+```
+
+请求：`POST {"query": "<room name + goal>", "limit": 5}`，
+响应支持 `{"items": ["文本", {"content": "..."}]}` 或直接数组。
+旧域名 `model.leyijian.com` 已失效，需要提供当前 mcshared 端点。

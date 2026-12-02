@@ -230,6 +230,8 @@ async def cmd_task_assign(args: argparse.Namespace) -> int:
                 description=args.description or "",
                 assigned_role_id=role_id,
                 depends_on=depends_on,
+                priority=args.priority,
+                max_attempts=args.max_attempts,
             )
         except ValueError as exc:
             print(f"✗ {exc}", file=sys.stderr)
@@ -291,6 +293,10 @@ def build_task_parser() -> argparse.ArgumentParser:
     p_assign.add_argument("--description", default="")
     p_assign.add_argument("--depends-on", action="append",
                           help="依赖的前置 Task UUID，可重复")
+    p_assign.add_argument("--priority", type=int, default=0,
+                          help="优先级，越大越先领取")
+    p_assign.add_argument("--max-attempts", type=int, default=3,
+                          help="失败重试上限")
     p_assign.set_defaults(func=lambda a: asyncio.run(cmd_task_assign(a)))
 
     return p
