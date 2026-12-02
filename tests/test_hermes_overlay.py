@@ -21,3 +21,10 @@ def test_install_plugin(monkeypatch, tmp_path):
     before = (target / "__init__.py").read_bytes()
     aiglade.install_freemodel_plugin()
     assert (target / "__init__.py").read_bytes() == before
+
+
+def test_install_plugin_missing_overlay(monkeypatch, tmp_path):
+    monkeypatch.setenv("HERMES_HOME", str(tmp_path))
+    monkeypatch.setattr(aiglade, "HERMES_PLUGIN_OVERLAY", tmp_path / "missing")
+    assert aiglade.install_freemodel_plugin() is None
+

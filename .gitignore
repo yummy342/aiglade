@@ -20,7 +20,6 @@ env/
 
 # 部署/构建产物
 deploy_backup_*/
-aiglade_core/client_backup_*/
 build/
 dist/
 *.egg-info/

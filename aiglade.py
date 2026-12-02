@@ -88,17 +88,21 @@ def hermes_home():
 
 
 def install_freemodel_plugin():
-    """把 FreeModel provider 覆盖到 $HERMES_HOME/plugins，返回目标目录。"""
-    target = hermes_home() / "plugins" / "model-providers" / "freemodel"
+    """把 FreeModel provider 覆盖到 $HERMES_HOME/plugins，成功返回目标目录。"""
     if not HERMES_PLUGIN_OVERLAY.is_dir():
-        return target
+        return None
+
+    target = hermes_home() / "plugins" / "model-providers" / "freemodel"
+    names = ("__init__.py", "plugin.yaml")
+    if not all((HERMES_PLUGIN_OVERLAY / name).exists() for name in names):
+        return None
 
     target.mkdir(parents=True, exist_ok=True)
-    for name in ("__init__.py", "plugin.yaml"):
-        src = HERMES_PLUGIN_OVERLAY / name
+    for name in names:
         dst = target / name
-        if src.exists() and (not dst.exists() or dst.read_bytes() != src.read_bytes()):
-            shutil.copy2(src, dst)
+        tmp = dst.with_name(dst.name + ".tmp")
+        shutil.copy2(HERMES_PLUGIN_OVERLAY / name, tmp)
+        os.replace(tmp, dst)
     return target
 
 
@@ -130,9 +134,12 @@ def cmd_install():
     # 检查 hermes（submodule 未初始化时目录存在但为空）
     hermes_dir = PROJECT_DIR / "agents" / "hermes"
     if (hermes_dir / "cli.py").exists():
-        plugin_dir = install_freemodel_plugin()
         print(f"✓ Hermes Agent 已就位: {hermes_dir}")
-        print(f"✓ FreeModel provider: {plugin_dir}")
+        plugin_dir = install_freemodel_plugin()
+        if plugin_dir is None:
+            print(f"✗ FreeModel provider 覆盖层缺失: {HERMES_PLUGIN_OVERLAY}")
+        else:
+            print(f"✓ FreeModel provider: {plugin_dir}")
     else:
         print(f"✗ Hermes Agent 未初始化: {hermes_dir}")
         print("  运行: git submodule update --init agents/hermes")
@@ -233,7 +240,8 @@ def cmd_hermes():
     env["FREEMODEL_API_KEY"] = config["freemodel_api_key"]
     env["FREEMODEL_BASE_URL"] = base_url
     env["HERMES_HOME"] = str(hermes_home())
-    install_freemodel_plugin()
+    if install_freemodel_plugin() is None:
+        print(f"! FreeModel provider 覆盖层缺失: {HERMES_PLUGIN_OVERLAY}")
 
     # 启动 hermes
     print("\n启动 Hermes 终端界面...")
