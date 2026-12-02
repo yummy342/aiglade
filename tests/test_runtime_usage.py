@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-import src.agent.runtime as runtime_mod
-from src.agent.runtime import AgentRuntime
-from src.config.settings import settings
-from src.providers.freemodel import AIResponse
-from src.tools.registry import ToolRegistry
+import aiglade_core.agent.runtime as runtime_mod
+from aiglade_core.agent.runtime import AgentRuntime
+from aiglade_core.config.settings import settings
+from aiglade_core.providers.freemodel import AIResponse
+from aiglade_core.tools.registry import ToolRegistry
 
 
 def test_last_total_tokens(monkeypatch):

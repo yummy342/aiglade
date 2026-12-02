@@ -38,15 +38,10 @@ py-modules = ["aiglade"]
 license-files = ["LICENSE"]
 
 [tool.setuptools.packages.find]
-include = ["aiglade_cli*", "src*"]
-exclude = [
-  "src.client_backup_*",
-  "src.client_backup_20260725",
-  "src.client_backup_20260725.*",
-]
+include = ["aiglade_cli*", "aiglade_core*"]
 
 [tool.setuptools.package-data]
-src = [
+aiglade_core = [
   "agent/room/schema.sql",
   "auth/authorize.js",
   "client/*.html",

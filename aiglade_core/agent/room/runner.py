@@ -2,7 +2,7 @@
 
 由 launcher.launch_room_cli() 拉起，每个 CLI 实例一个进程、一个 workspace：
 
-    python src/agent/room/runner.py --room <uuid> --role <uuid> \
+    python aiglade_core/agent/room/runner.py --room <uuid> --role <uuid> \
         --name hermes1 --agent hermes
 
 循环：
@@ -32,18 +32,18 @@ if str(PROJECT_ROOT) not in sys.path:
 
 import asyncpg  # noqa: E402
 
-from src.agent.room import db  # noqa: E402
-from src.agent.room.backends import make_backend  # noqa: E402
-from src.agent.room.broker import RoomNotifier  # noqa: E402
-from src.agent.room.message_bus import (  # noqa: E402
+from aiglade_core.agent.room import db  # noqa: E402
+from aiglade_core.agent.room.backends import make_backend  # noqa: E402
+from aiglade_core.agent.room.broker import RoomNotifier  # noqa: E402
+from aiglade_core.agent.room.message_bus import (  # noqa: E402
     RoomClosed, RoomNotFound, TokenBudgetExceeded, emit, list_messages,
 )
-from src.agent.room.models import (  # noqa: E402
+from aiglade_core.agent.room.models import (  # noqa: E402
     MessageKind, RoomMessage, RoomRole, Task,
 )
-from src.agent.room.cli_tool import MessageCliTool  # noqa: E402
-from src.agent.room.context import build_context  # noqa: E402
-from src.agent.room.skill_tool import CallSkillTool  # noqa: E402
+from aiglade_core.agent.room.cli_tool import MessageCliTool  # noqa: E402
+from aiglade_core.agent.room.context import build_context  # noqa: E402
+from aiglade_core.agent.room.skill_tool import CallSkillTool  # noqa: E402
 
 
 async def _load_role(pool: asyncpg.Pool, role_id: UUID) -> RoomRole | None:

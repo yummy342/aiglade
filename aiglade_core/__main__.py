@@ -13,20 +13,20 @@ from datetime import datetime
 # 确保项目根目录在 path 中
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
-from src.agent.runtime import AgentRuntime, Session
-from src.agent.message import Message, Role
-from src.agent.loader import AgentLoader
-from src.tools.registry import ToolRegistry, ToolContext
-from src.tools.bash_tool import BashTool
-from src.tools.file_tool import ReadTool, WriteTool
-from src.tools.search_tool import SearchTool
-from src.tools.mermaid_tool import MermaidTool
-from src.tools.leads_tool import LeadsTool
-from src.tools.send_email_tool import SendEmailTool
-from src.tools.geo_tool import GeoOptimizeTool
-from src.config.settings import Settings, settings
-from src.memory.store import MemoryStore
-from src.mcp import MCPManager
+from aiglade_core.agent.runtime import AgentRuntime, Session
+from aiglade_core.agent.message import Message, Role
+from aiglade_core.agent.loader import AgentLoader
+from aiglade_core.tools.registry import ToolRegistry, ToolContext
+from aiglade_core.tools.bash_tool import BashTool
+from aiglade_core.tools.file_tool import ReadTool, WriteTool
+from aiglade_core.tools.search_tool import SearchTool
+from aiglade_core.tools.mermaid_tool import MermaidTool
+from aiglade_core.tools.leads_tool import LeadsTool
+from aiglade_core.tools.send_email_tool import SendEmailTool
+from aiglade_core.tools.geo_tool import GeoOptimizeTool
+from aiglade_core.config.settings import Settings, settings
+from aiglade_core.memory.store import MemoryStore
+from aiglade_core.mcp import MCPManager
 
 _PRIVACY_MODES = {
     "local": "本地模式: 工具输出不外发，AI 只收到元数据",

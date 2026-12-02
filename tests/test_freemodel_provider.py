@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import pytest
 
-import src.providers.freemodel as fm
-from src.agent.message import Message
-from src.config.settings import settings
+import aiglade_core.providers.freemodel as fm
+from aiglade_core.agent.message import Message
+from aiglade_core.config.settings import settings
 
 
 def test_chat_parses_openai_response(monkeypatch):

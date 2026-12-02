@@ -9,11 +9,11 @@ import sys
 
 import pytest
 
-from src.agent.room import launcher
-from src.agent.room.backends import (
+from aiglade_core.agent.room import launcher
+from aiglade_core.agent.room.backends import (
     RuntimeBackend, SubCliBackend, make_backend,
 )
-from src.agent.room.models import Agent, AgentType
+from aiglade_core.agent.room.models import Agent, AgentType
 
 
 def _agent(launch: dict) -> Agent:

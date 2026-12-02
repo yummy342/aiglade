@@ -17,15 +17,15 @@ from datetime import datetime
 # Add project root
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from src.agent.pipeline import PipelineRunner, demo
-from src.agent.pipeline_agent import StepResult
-from src.agent.router import Router
-from src.agent.guard import PipelineGuard, GuardStatus
-from src.agent.broker import Broker
-from src.agent.checkpoint import CheckpointManager, PipelineState
-from src.agent.review import ReviewManager, ReviewAction, ReviewTrigger
-from src.agent.workspace import WorkspaceManager
-from src.agent.message import PipelineMessage, HandoffSummary
+from aiglade_core.agent.pipeline import PipelineRunner, demo
+from aiglade_core.agent.pipeline_agent import StepResult
+from aiglade_core.agent.router import Router
+from aiglade_core.agent.guard import PipelineGuard, GuardStatus
+from aiglade_core.agent.broker import Broker
+from aiglade_core.agent.checkpoint import CheckpointManager, PipelineState
+from aiglade_core.agent.review import ReviewManager, ReviewAction, ReviewTrigger
+from aiglade_core.agent.workspace import WorkspaceManager
+from aiglade_core.agent.message import PipelineMessage, HandoffSummary
 
 
 PASS = 0

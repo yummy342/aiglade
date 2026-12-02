@@ -107,8 +107,8 @@ def run_persona(
             "然后 playwright install chromium"
         ) from exc
 
-    from src.config.settings import settings
-    from src.providers.freemodel import chat_openai
+    from aiglade_core.config.settings import settings
+    from aiglade_core.providers.freemodel import chat_openai
 
     max_steps = max(1, min(int(max_steps), 30))
     shot_dir = Path(screenshot_dir) if screenshot_dir else None

@@ -1,7 +1,7 @@
 """rd-cli Web 客户端 — 零依赖 HTTP 服务器
 
 通过 ACP AgentChannel 调用 AgentRuntime，浏览器作为前端。
-启动: python -m src.client.server [--port 8765]
+启动: python -m aiglade_core.client.server [--port 8765]
 """
 
 import json
@@ -17,15 +17,15 @@ from urllib.parse import parse_qs, urlparse
 # 确保 rd-cli 在 path 中
 sys.path.insert(0, str(Path(__file__).parent.parent.parent))
 
-from src.__main__ import create_runtime
-from src.acp import AgentChannel
-from src.acp.channel import AgentRequest
-from src.config.settings import settings
-from src.agent.loader import AgentLoader
-from src.memory.store import MemoryStore
-from src.client.workflows import WORKFLOWS
-from src.providers.freemodel import chat as fm_chat
-from src.agent.message import Message, Role
+from aiglade_core.__main__ import create_runtime
+from aiglade_core.acp import AgentChannel
+from aiglade_core.acp.channel import AgentRequest
+from aiglade_core.config.settings import settings
+from aiglade_core.agent.loader import AgentLoader
+from aiglade_core.memory.store import MemoryStore
+from aiglade_core.client.workflows import WORKFLOWS
+from aiglade_core.providers.freemodel import chat as fm_chat
+from aiglade_core.agent.message import Message, Role
 
 
 _LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
@@ -453,7 +453,7 @@ async def _get_room_pool():
     """懒初始化 asyncpg 池；由 _run_room 在常驻 room event loop 上调用。"""
     global _room_pool
     if _room_pool is None:
-        from src.agent.room import db as room_db
+        from aiglade_core.agent.room import db as room_db
         _room_pool = await room_db.init_pool()
     return _room_pool
 
@@ -485,7 +485,7 @@ def _msg_to_dict(m):
 
 
 async def _handle_list_rooms(self, status="active"):
-    from src.agent.room import db as room_db
+    from aiglade_core.agent.room import db as room_db
     pool = await _get_room_pool()
     if status == "all":
         rooms = await room_db.list_rooms(pool, status=None, limit=200)
@@ -505,7 +505,7 @@ async def _handle_list_rooms(self, status="active"):
 
 async def _handle_get_room(self, room_id):
     from uuid import UUID as _UUID
-    from src.agent.room import db as room_db
+    from aiglade_core.agent.room import db as room_db
     pool = await _get_room_pool()
     try:
         rid = _UUID(str(room_id))
@@ -535,7 +535,7 @@ async def _handle_get_room(self, room_id):
 
 async def _handle_list_messages(self, room_id, since_seq, query=None):
     from uuid import UUID as _UUID
-    from src.agent.room.message_bus import (
+    from aiglade_core.agent.room.message_bus import (
         list_messages as _list, search_messages as _search,
     )
     pool = await _get_room_pool()
@@ -552,8 +552,8 @@ async def _handle_list_messages(self, room_id, since_seq, query=None):
 
 async def _handle_emit(self, room_id, data):
     from uuid import UUID as _UUID
-    from src.agent.room.message_bus import emit as _emit
-    from src.agent.room.models import (
+    from aiglade_core.agent.room.message_bus import emit as _emit
+    from aiglade_core.agent.room.models import (
         MessageKind, RoomRole, RoleType,
     )
     from datetime import datetime, timezone
@@ -586,7 +586,7 @@ async def _handle_emit(self, room_id, data):
                 rid,
             )
         target_ids = [r["id"] for r in target_rows]
-    from src.agent.room.message_bus import RoomClosed, RoomNotFound
+    from aiglade_core.agent.room.message_bus import RoomClosed, RoomNotFound
     try:
         msg = await _emit(
             pool, rid, human_role, kind, content,
@@ -614,7 +614,7 @@ def _task_to_dict(t):
 
 async def _handle_list_tasks(self, room_id):
     from uuid import UUID as _UUID
-    from src.agent.room import db as room_db
+    from aiglade_core.agent.room import db as room_db
     pool = await _get_room_pool()
     try:
         rid = _UUID(str(room_id))
@@ -627,9 +627,9 @@ async def _handle_list_tasks(self, room_id):
 async def _handle_create_task(self, room_id, data):
     from datetime import datetime, timezone
     from uuid import UUID as _UUID
-    from src.agent.room import db as room_db
-    from src.agent.room.message_bus import emit as _emit
-    from src.agent.room.models import MessageKind, RoomRole, RoleType
+    from aiglade_core.agent.room import db as room_db
+    from aiglade_core.agent.room.message_bus import emit as _emit
+    from aiglade_core.agent.room.models import MessageKind, RoomRole, RoleType
 
     pool = await _get_room_pool()
     try:

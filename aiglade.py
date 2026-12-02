@@ -154,7 +154,7 @@ def cmd_start():
     print(f"  端口: {config['port']}")
 
     # 启动 Web 服务器
-    server_py = PROJECT_DIR / "src" / "client" / "server.py"
+    server_py = PROJECT_DIR / "aiglade_core" / "client" / "server.py"
     if server_py.exists():
         env = os.environ.copy()
         env["FREEMODEL_KEY"] = config["freemodel_api_key"]
@@ -254,16 +254,16 @@ def cmd_help():
 
 
 def cmd_room(args):
-    """room 子命令路由，转发到 src.agent.room.cli.build_room_parser。"""
-    from src.agent.room.cli import build_room_parser
+    """room 子命令路由，转发到 aiglade_core.agent.room.cli.build_room_parser。"""
+    from aiglade_core.agent.room.cli import build_room_parser
     parser = build_room_parser()
     parsed = parser.parse_args(args)
     return parsed.func(parsed)
 
 
 def cmd_task(args):
-    """task 子命令路由，转发到 src.agent.room.cli.build_task_parser。"""
-    from src.agent.room.cli import build_task_parser
+    """task 子命令路由，转发到 aiglade_core.agent.room.cli.build_task_parser。"""
+    from aiglade_core.agent.room.cli import build_task_parser
     parser = build_task_parser()
     parsed = parser.parse_args(args)
     return parsed.func(parsed)

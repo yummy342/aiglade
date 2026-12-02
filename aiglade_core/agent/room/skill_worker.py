@@ -2,7 +2,7 @@
 
 由 launcher.launch_room_skill() 拉起，每个 skill 一个进程：
 
-    python src/agent/room/skill_worker.py --room <uuid> --role <uuid> \
+    python aiglade_core/agent/room/skill_worker.py --room <uuid> --role <uuid> \
         --name echo --agent echo
 
 与 runner 相同：按 seq 升序消费，异常不退出，预算熔断时停止。
@@ -23,13 +23,13 @@ if str(PROJECT_ROOT) not in sys.path:
 
 import asyncpg  # noqa: E402
 
-from src.agent.room import db  # noqa: E402
-from src.agent.room.backends import make_backend  # noqa: E402
-from src.agent.room.broker import RoomNotifier  # noqa: E402
-from src.agent.room.message_bus import (  # noqa: E402
+from aiglade_core.agent.room import db  # noqa: E402
+from aiglade_core.agent.room.backends import make_backend  # noqa: E402
+from aiglade_core.agent.room.broker import RoomNotifier  # noqa: E402
+from aiglade_core.agent.room.message_bus import (  # noqa: E402
     RoomNotFound, TokenBudgetExceeded, emit, list_messages,
 )
-from src.agent.room.models import MessageKind, RoomMessage, RoomRole  # noqa: E402
+from aiglade_core.agent.room.models import MessageKind, RoomMessage, RoomRole  # noqa: E402
 
 
 def _addressed_to(msg: RoomMessage, role_id: UUID) -> bool:

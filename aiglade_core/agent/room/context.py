@@ -13,8 +13,8 @@ from uuid import UUID
 
 import asyncpg
 
-from src.providers.http import curl_post_json
-from src.security import redact
+from aiglade_core.providers.http import curl_post_json
+from aiglade_core.security import redact
 
 from .message_bus import list_messages
 

@@ -19,9 +19,9 @@ from pathlib import Path
 
 import pytest
 
-from src.agent.room import db, launcher
-from src.agent.room.message_bus import emit
-from src.agent.room.models import MessageKind
+from aiglade_core.agent.room import db, launcher
+from aiglade_core.agent.room.message_bus import emit
+from aiglade_core.agent.room.models import MessageKind
 
 PROJECT = Path(__file__).resolve().parents[2]
 PG_DSN = os.environ.get(
@@ -74,7 +74,7 @@ async def test_server_room_api():
         env["AIGLADE_PG_DSN"] = PG_DSN
         env["PYTHONIOENCODING"] = "utf-8"
         proc = subprocess.Popen(
-            [sys.executable, "-m", "src.client.server", "--port", str(port)],
+            [sys.executable, "-m", "aiglade_core.client.server", "--port", str(port)],
             cwd=str(PROJECT), env=env,
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
         )

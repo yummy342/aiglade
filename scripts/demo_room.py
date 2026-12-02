@@ -21,9 +21,9 @@ import sys
 
 sys.path.insert(0, ".")
 
-from src.agent.room import db, launcher
-from src.agent.room.message_bus import emit, list_messages
-from src.agent.room.models import MessageKind
+from aiglade_core.agent.room import db, launcher
+from aiglade_core.agent.room.message_bus import emit, list_messages
+from aiglade_core.agent.room.models import MessageKind
 
 
 async def main() -> int:

@@ -62,7 +62,7 @@ class RuntimeBackend:
 
     def _get_runtime(self):
         if self._runtime is None:
-            from src.__main__ import create_runtime
+            from aiglade_core.__main__ import create_runtime
 
             runtime = create_runtime()
             for tool in self.extra_tools:
