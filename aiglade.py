@@ -64,6 +64,14 @@ def save_config(config):
     print(f"✓ 配置已保存: {CONFIG_FILE}")
 
 
+def resolve_base_url(config):
+    """旧配置里的 model.leyijian.com 已失效，回退到当前网关。"""
+    url = config.get("freemodel_base_url") or DEFAULT_CONFIG["freemodel_base_url"]
+    if "model.leyijian.com" in url:
+        url = DEFAULT_CONFIG["freemodel_base_url"]
+    return url
+
+
 def cmd_install():
     """安装 Aiglade 到系统"""
     print("安装 Aiglade...")
@@ -140,8 +148,9 @@ def cmd_start():
         print("  运行: python aiglade.py config")
         return
 
+    base_url = resolve_base_url(config)
     print("启动 Aiglade...")
-    print(f"  FreeModel: {config['freemodel_base_url']}")
+    print(f"  FreeModel: {base_url}")
     print(f"  端口: {config['port']}")
 
     # 启动 Web 服务器
@@ -149,10 +158,10 @@ def cmd_start():
     if server_py.exists():
         env = os.environ.copy()
         env["FREEMODEL_KEY"] = config["freemodel_api_key"]
-        env["FREEMODEL_API"] = config["freemodel_base_url"]
+        env["FREEMODEL_API"] = base_url
         # 兼容 hermes 侧的环境变量名
         env["FREEMODEL_API_KEY"] = config["freemodel_api_key"]
-        env["FREEMODEL_BASE_URL"] = config["freemodel_base_url"]
+        env["FREEMODEL_BASE_URL"] = base_url
 
         print(f"\n访问: http://localhost:{config['port']}")
         print("按 Ctrl+C 停止\n")
@@ -180,18 +189,19 @@ def cmd_hermes():
         print(f"✗ Hermes Agent 未找到: {hermes_dir}")
         return
 
+    base_url = resolve_base_url(config)
     print("启动 Hermes Agent...")
-    print(f"  FreeModel: {config['freemodel_base_url']}")
+    print(f"  FreeModel: {base_url}")
 
     # 设置环境变量
     env = os.environ.copy()
     env["FREEMODEL_API_KEY"] = config["freemodel_api_key"]
-    env["FREEMODEL_BASE_URL"] = config["freemodel_base_url"]
+    env["FREEMODEL_BASE_URL"] = base_url
 
     # 启动 hermes
     cli_py = hermes_dir / "cli.py"
     if cli_py.exists():
-        print(f"\n访问: http://localhost:8080")
+        print("\n启动 Hermes 终端界面...")
         print("按 Ctrl+C 停止\n")
 
         subprocess.run(
