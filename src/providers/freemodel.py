@@ -98,11 +98,19 @@ def chat(
     工具调用仍走 Context Pack 的 JSON 块约定，由 runtime._parse_tool_calls 解析。
     """
     task = _build_context_pack(messages, tools, settings)
-    model = settings.model.model or "fm-v1-pro"
+    return chat_openai([{"role": "user", "content": task}], settings)
 
+
+def chat_openai(
+    messages: list[dict],
+    settings: Settings,
+    model: str | None = None,
+) -> AIResponse:
+    """OpenAI 兼容 messages 直传；供 CLI 拟人测试等场景使用。"""
+    use_model = model or settings.model.model or "fm-v1-pro"
     payload: dict[str, Any] = {
-        "model": model,
-        "messages": [{"role": "user", "content": task}],
+        "model": use_model,
+        "messages": messages,
         "temperature": settings.model.temperature,
         "max_tokens": settings.model.max_tokens,
     }
@@ -140,7 +148,7 @@ def chat(
     usage = resp.get("usage")
     return AIResponse(
         content=content,
-        model=resp.get("model") or model,
+        model=resp.get("model") or use_model,
         platform="freemodel",
         usage=usage if isinstance(usage, dict) else {},
     )

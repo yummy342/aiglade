@@ -39,8 +39,15 @@ aiglade disk scan .
 aiglade login           # 保存 alli.website 网关 key
 ```
 
-命令：`project new`、`disk scan/tidy/restore`、`serve`（扩展 daemon）、`room`。
-`test persona` 在浏览器扩展里运行（CLI 会提示）。
+命令：`project new`、`disk scan/tidy/restore/purge`、`test persona`、
+`serve`（扩展 daemon）、`room`。
+
+```bash
+pipx install 'aiglade-cli[persona]'
+playwright install chromium
+aiglade test persona --url https://example.com \
+  --persona "急躁的中年用户" --goal "完成注册" --max-steps 8
+```
 
 ```bash
 aiglade disk tidy .              # dry-run
