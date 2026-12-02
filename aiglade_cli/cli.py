@@ -223,19 +223,38 @@ def _disk(rest: list[str]) -> int:
 def _test(rest: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="aiglade test")
     sub = parser.add_subparsers(dest="sub", required=True)
-    persona = sub.add_parser("persona", help="拟人测试（M3）")
+    persona = sub.add_parser("persona", help="headless 拟人测试")
     persona.add_argument("--url", required=True)
     persona.add_argument("--persona", required=True)
-    persona.add_argument("--max-steps", type=int, default=10)
+    persona.add_argument("--goal", default="完成页面上的主要任务")
+    persona.add_argument("--max-steps", type=int, default=8)
+    persona.add_argument("--headed", action="store_true")
+    persona.add_argument("--model", default=None)
+    persona.add_argument("--json", action="store_true")
+    persona.add_argument("--screenshots", default=None,
+                         help="每步截图输出目录")
     args = parser.parse_args(rest)
 
     if args.sub == "persona":
-        print(
-            "拟人测试在 Chrome/Edge 扩展里运行：先 `aiglade serve`，"
-            "再加载 extension/ 并在侧边栏配对。",
-            file=sys.stderr,
-        )
-        return 2
+        from .persona.core import format_markdown
+        from .persona.runner import run_persona
+
+        try:
+            result = run_persona(
+                args.url, args.persona, args.goal,
+                max_steps=args.max_steps,
+                headless=not args.headed,
+                model=args.model,
+                screenshot_dir=args.screenshots,
+            )
+        except RuntimeError as exc:
+            print(f"错误: {exc}", file=sys.stderr)
+            return 2
+        if args.json:
+            print(json.dumps(result, ensure_ascii=False))
+        else:
+            print(format_markdown(result))
+        return 0 if result["steps"] else 1
     return 2
 
 

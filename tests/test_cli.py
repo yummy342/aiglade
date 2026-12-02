@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 
+import pytest
+
 import aiglade_cli.auth as auth
 from aiglade_cli.cli import main
 
@@ -122,13 +124,13 @@ def test_purge_rejects_plain_dir(tmp_path, capsys):
     assert "quarantine" in capsys.readouterr().err
 
 
-def test_persona_stub(capsys):
-    code = main([
-        "test", "persona", "--url", "https://example.com",
-        "--persona", "急躁的用户",
-    ])
-    assert code == 2
-    assert "扩展" in capsys.readouterr().err
+def test_persona_help(capsys):
+    with pytest.raises(SystemExit) as exc:
+        main(["test", "persona", "--help"])
+    assert exc.value.code == 0
+    out = capsys.readouterr().out
+    assert "--persona" in out
+    assert "--max-steps" in out
 
 
 def test_auth_roundtrip(tmp_path, monkeypatch):
