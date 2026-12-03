@@ -44,7 +44,8 @@ aiglade login           # 保存 alli.website 网关 key
 ```
 
 命令：`project new`、`disk scan/tidy/restore/purge`、`test persona`、
-`serve`（扩展 daemon）、`room`。
+`serve`（扩展 daemon）、`wiki`（项目 wiki）、`docs`（文档登记册）、`room`。
+`wiki` 与 `docs` 打本机 sh_core 平台 daemon（`~/.sh/config.json` 的 SH_HOST/SH_PORT）。
 
 ```bash
 pipx install 'aiglade-cli[persona]'

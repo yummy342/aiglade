@@ -9,6 +9,7 @@ venv/
 env/
 *.egg-info/
 .pytest_cache/
+.pytest-cache/
 .mypy_cache/
 
 # 环境/密钥
@@ -33,6 +34,9 @@ Thumbs.db
 
 # 本机配置（用 config.example.toml 复制）
 config.toml
+
+# daemon 生成的项目运行时目录（wiki 快照等）
+.aiglade/
 
 # 编辑器
 .vscode/
