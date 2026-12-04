@@ -1,6 +1,6 @@
 -- aiglade room schema (PostgreSQL 16+)
 -- 对应 docs/design/2026-08-05-room-mvp-design.md §五 + §十
--- Pydantic 模型对应 src/agent/room/models.py
+-- Pydantic 模型对应 aiglade_core/agent/room/models.py
 
 CREATE EXTENSION IF NOT EXISTS pgcrypto;  -- gen_random_uuid()
 

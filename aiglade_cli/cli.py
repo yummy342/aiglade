@@ -46,6 +46,8 @@ HELP = """Aiglade CLI — 项目新建 / 磁盘整理 / 拟人测试 / 多 agent
   aiglade disk purge <trash_dir> --yes
   aiglade test persona --url ... --persona ...  (M3)
   aiglade serve                 启动扩展用的本机 daemon (M2)
+  aiglade wiki ...              项目 wiki：pages/read/search/write/lint/inbox
+  aiglade docs ...              文档登记册与资料完备
   aiglade room ...              原有 Room 子命令
 """
 
@@ -350,6 +352,12 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     if cmd == "serve":
         return _serve(rest)
+    if cmd == "wiki":
+        from .wiki_cli import main as wiki_main
+        return wiki_main(rest)
+    if cmd == "docs":
+        from .docs_cli import main as docs_main
+        return docs_main(rest)
     if cmd in ("room", "task", "install", "start", "hermes", "web", "config"):
         return _legacy([cmd, *rest])
 
