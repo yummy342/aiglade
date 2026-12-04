@@ -115,7 +115,7 @@ def cmd_search(args) -> int:
 
 def cmd_write(args) -> int:
     pid = client.project_id(args.project)
-    # 只带用户显式给的字段；缺省时由 daemon 保留已有值（更新）或取默认值（新建）
+    # 只带用户显式给的字段；daemon 对 title/body/type/status/tags/sources 回退已有值（更新）或取默认值（新建）
     body = {"slug": args.slug}
     if args.title:
         body["title"] = args.title
@@ -269,8 +269,9 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--kind", default="note")
     p.add_argument("--confidence", type=float, default=0)
     p.add_argument("--target", help="建议目标页 slug")
-    p.add_argument("--body")
-    p.add_argument("--body-file")
+    body_group = p.add_mutually_exclusive_group(required=True)
+    body_group.add_argument("--body")
+    body_group.add_argument("--body-file")
     p.set_defaults(func=cmd_inbox_add)
 
     p = sub.add_parser("inbox-confirm", parents=[common], help="确认候选（写页面）")
