@@ -48,10 +48,14 @@ def cmd_register(args) -> int:
             sources = json.loads(args.sources)
         except ValueError as exc:
             raise client.DaemonError(f"--sources 不是合法 JSON：{exc}") from exc
-    data = client.request("POST", f"/projects/{pid}/docs", {
-        "path": args.path, "doc_type": args.type, "title": args.title,
-        "status": args.status, "sources": sources,
-    })
+    body = {"path": args.path, "sources": sources}
+    if args.type is not None:
+        body["doc_type"] = args.type
+    if args.title:
+        body["title"] = args.title
+    if args.status is not None:
+        body["status"] = args.status
+    data = client.request("POST", f"/projects/{pid}/docs", body=body)
     if args.json:
         client.print_json(data)
     else:
@@ -130,9 +134,9 @@ def build_parser() -> argparse.ArgumentParser:
 
     p = sub.add_parser("register", parents=[common], help="登记/更新文档")
     p.add_argument("--path", required=True)
-    p.add_argument("--type", default="other")
+    p.add_argument("--type")
     p.add_argument("--title")
-    p.add_argument("--status", default="draft")
+    p.add_argument("--status")
     p.add_argument("--sources", help="JSON 数组，例如 '[{\"type\":\"session\",\"id\":\"s1\"}]'")
     p.set_defaults(func=cmd_register)
 

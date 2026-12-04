@@ -52,7 +52,7 @@ def _read_body(args) -> str:
         try:
             with open(args.body_file, encoding="utf-8") as fh:
                 return fh.read()
-        except OSError as exc:
+        except (OSError, UnicodeError) as exc:
             raise client.DaemonError(f"读不到 --body-file：{exc}") from exc
     return ""
 
@@ -115,14 +115,18 @@ def cmd_search(args) -> int:
 
 def cmd_write(args) -> int:
     pid = client.project_id(args.project)
-    body = {
-        "slug": args.slug,
-        "title": args.title or args.slug,
-        "type": args.type,
-        "status": args.status,
-        "body": _read_body(args),
-        "tags": [x.strip() for x in (args.tags or "").split(",") if x.strip()],
-    }
+    # 只带用户显式给的字段；缺省时由 daemon 保留已有值（更新）或取默认值（新建）
+    body = {"slug": args.slug}
+    if args.title:
+        body["title"] = args.title
+    if args.type is not None:
+        body["type"] = args.type
+    if args.status is not None:
+        body["status"] = args.status
+    if args.body is not None or args.body_file:
+        body["body"] = _read_body(args)
+    if args.tags is not None:
+        body["tags"] = [x.strip() for x in args.tags.split(",") if x.strip()]
     data = client.request("POST", f"/projects/{pid}/wiki/pages", body=body)
     if args.json:
         client.print_json(data)
@@ -243,8 +247,8 @@ def build_parser() -> argparse.ArgumentParser:
     p = sub.add_parser("write", parents=[common], help="新建/更新页面")
     p.add_argument("slug")
     p.add_argument("--title")
-    p.add_argument("--type", default="other")
-    p.add_argument("--status", default="draft")
+    p.add_argument("--type")
+    p.add_argument("--status")
     p.add_argument("--body")
     p.add_argument("--body-file", help="正文文件；- 表示 stdin")
     p.add_argument("--tags")

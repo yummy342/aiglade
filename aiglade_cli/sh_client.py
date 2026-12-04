@@ -64,22 +64,34 @@ def request(method: str, path: str, params: dict | None = None,
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             raw = resp.read().decode("utf-8", "replace")
-            return json.loads(raw) if raw else {}
     except urllib.error.HTTPError as exc:
         raw = exc.read().decode("utf-8", "replace")
         try:
             payload = json.loads(raw)
         except ValueError:
             payload = {"error": raw[:500]}
+        if not isinstance(payload, dict):
+            payload = {"error": raw[:500]}
         msg = payload.get("error") or f"HTTP {exc.code}"
         blockers = payload.get("blockers")
         if blockers:
-            msg += "；" + "；".join(str(b.get("label", b)) for b in blockers)
+            msg += "；" + "；".join(
+                str(b.get("label", b)) if isinstance(b, dict) else str(b)
+                for b in blockers)
         raise DaemonError(msg, exc.code, payload) from exc
     except urllib.error.URLError as exc:
         raise DaemonError(
             f"连不上平台 daemon {base_url()}：{exc.reason}。先启动 aiglade 平台。"
         ) from exc
+    if not raw:
+        return {}
+    try:
+        payload = json.loads(raw)
+    except ValueError as exc:
+        raise DaemonError(f"daemon 返回了非 JSON 响应：{raw[:200]}") from exc
+    if not isinstance(payload, dict):
+        raise DaemonError(f"daemon 返回了非对象 JSON：{raw[:200]}")
+    return payload
 
 
 def list_projects() -> list[dict]:
